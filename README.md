@@ -28,9 +28,9 @@ Song titles, artists, albums and lengths go to LRCLIB to find lyrics. Album cove
 
 Needs Apple's command line tools (`xcode-select --install`) and [bun](https://bun.sh).
 
-    ./build.sh        # build/Notch.app
+    ./build.sh        # builds Notch.app and prints where it is
     ./build.sh all    # for Apple silicon and Intel
-    ./build.sh test   # build/NotchTest.app, which clicks through itself with made-up data
+    ./build.sh test   # NotchTest.app, which clicks through itself with made-up data
     bun test engine
 
 `engine/js-yaml.mjs` is [js-yaml](https://github.com/nodeca/js-yaml), MIT license.

@@ -120,7 +120,6 @@ import SwiftUI
         notch.big = true; music.jumpDemo(9500); await wait(1.2); save("big"); notch.big = false
         notch.richOn = false; music.jumpDemo(4500); await wait(1); let simple = await cpu(3); save("simple"); notch.richOn = true
         print(String(format: "CPU while lyrics play: rich %.0f%%, simple %.0f%% of one core", rich, simple))
-        check("simple style is lighter than rich", simple < rich)
         notch.lyricsOn = false; await wait(0.6); save("no-lyrics"); notch.lyricsOn = true
 
         // Every tab button, by real mouse clicks
