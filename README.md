@@ -1,35 +1,45 @@
+<img src="docs/icon.png" width="128" alt="AirNotch logo: a black notch at the top of a sky blue tile">
+
 # AirNotch
 
-A free, open source notch for the top of your Mac's screen. It stays hidden until you move the mouse to the top center, then drops down. It's made for Macs with or without a real notch, on macOS 14 or later, but has only been tried on a Mac without one, running macOS 26. The Liquid Glass look needs macOS 26; older versions get frosted glass.
+Something convenient for your Mac, at a convenient price: free.
+
+AirNotch hides at the top of your screen. Move your mouse to the top center and it drops down with your music, live lyrics, reminders, clipboard and more. Move away and it's gone again.
+
+I wanted a notch app that felt premium without costing anything, so this one is free, and all of the code is here for anyone to read.
 
 ![AirNotch open on the music page, with the current lyric lit up word by word. The song is made up.](docs/music.jpg)
 
-## Download
+## Get it on your Mac
 
-1. Get **AirNotch.zip** from the [latest release](https://github.com/TheyHateLusa/AirNotch/releases/latest), open it, and drag AirNotch into Applications.
-2. Open it. macOS will warn you, because AirNotch isn't registered with Apple, which costs $99 a year.
-3. Go to System Settings, Privacy & Security, scroll down, and choose **Open Anyway**.
-4. Move your mouse to the top center of the screen.
+You need macOS 14 or later.
 
-## What's in it
+1. Download **AirNotch.zip** from the [latest release](https://github.com/TheyHateLusa/AirNotch/releases/latest). Open it, then drag AirNotch into your Applications folder.
+2. Open AirNotch. Your Mac will warn you about it and won't let it run yet. That's because I haven't registered it with Apple, which costs $99 a year.
+3. Go to System Settings, then Privacy & Security. Scroll down and click **Open Anyway**.
+4. Move your mouse to the top center of your screen and say hi.
 
-- **Music**: controls for the Spotify and Apple Music apps, with lyrics that follow along. Songs with word timing fill in word by word. Lyrics come from [LRCLIB](https://lrclib.net), a free database, so some songs are missing.
-- **Links**: websites, apps and folders, one click away.
-- **Clipboard**: things you copied, so you can copy them again.
-- **Reminders and calendar**: Apple's own, so they match your iPhone. Type "call mom tomorrow at 5pm" to add one.
-- **Sound and Bluetooth**: switch speakers, connect or disconnect paired devices, see their battery, and mute your mic in every app at once.
-- **System monitor**: processor, memory, storage, battery and network.
-- **Screen time**: how long each app is in front. Off until you start it.
-- **Discord**: one-click jumps to the chats and channels you choose. It can't read messages or control calls, because Discord doesn't allow that without its approval.
-- **Notes, a timer, a file shelf**, and a switch that keeps your Mac awake.
+So far I've only tried it on my own Mac, which runs macOS 26 and doesn't have a real notch. It's made to work on Macs that do have one, and on older versions of macOS, but I can't promise it's perfect there yet. If something looks off, [tell me about it](https://github.com/TheyHateLusa/AirNotch/issues). The Liquid Glass look needs macOS 26, and older versions get frosted glass.
 
-Press **+** to add, remove or reorder them. Sound, System monitor, Screen time and Discord start off. **Customize**, in the ••• menu, has the rest.
+## What you can do with it
+
+- **Music:** play, pause and skip in Spotify or Apple Music, with lyrics that follow along. Some songs light up word by word. The lyrics come from [LRCLIB](https://lrclib.net), a free database, so some songs won't have any.
+- **Links:** keep your favorite websites, apps and folders one click away.
+- **Clipboard:** find something you copied earlier and copy it again.
+- **Reminders and calendar:** these are the same ones on your iPhone. Type "call mom tomorrow at 5pm" and it's added.
+- **Sound and Bluetooth:** switch speakers, connect your headphones, check their battery, or mute your mic in every app at once.
+- **System monitor:** see how hard your Mac is working, plus memory, storage, battery and network.
+- **Screen time:** see how long you spend in each app. It doesn't count anything until you start it.
+- **Discord:** jump straight to your favorite chats and channels. It can't read messages or control calls, because Discord doesn't allow that without its approval.
+- **The little things:** notes, a timer, a shelf to hold files, and a switch that keeps your Mac awake.
+
+You choose what shows up. Press **+** to add, remove or reorder things. Sound, System monitor, Screen time and Discord are off until you add them. For colors and everything else, open the ••• menu and pick **Customize**.
 
 ## Is it safe?
 
-You can read all of the code here, or build it yourself with the steps below.
+It's fair to ask that about any app from the internet. There's no account, no ads and no tracking. You can read all of the code here, or build the app yourself.
 
-**Every outside service it talks to:**
+AirNotch does go online for a few things, like lyrics and album covers. This is all of it:
 
 | Service | What it gets | When |
 | --- | --- | --- |
@@ -38,9 +48,9 @@ You can read all of the code here, or build it yourself with the steps below.
 | Apple's public song search (itunes.apple.com) and image server | Song title and artist, then a request for the cover | An Apple Music song has no cover in the Music app |
 | Websites you save in Links | A request for their icon | You add one, and when AirNotch starts |
 
-Like any website you visit, these can see your internet address. Nothing else is sent. There is no account, no ads and no tracking. The Discord widget only opens the Discord app, or discord.com if you don't have it.
+Like any website you visit, these can see your internet address. Nothing else gets sent. The Discord widget only opens the Discord app, or discord.com if you don't have it.
 
-**What it asks for, and only when you use that part:**
+Your Mac will ask your permission for some features, but only when you use them:
 
 | macOS asks about | Why |
 | --- | --- |
@@ -49,22 +59,22 @@ Like any website you visit, these can see your internet address. Nothing else is
 | Calendars | To show your next events and their call links |
 | Bluetooth | To connect or disconnect a device when you click it |
 
-**Your clipboard** is kept in memory only. It is never saved or sent, it clears when you quit, and items that password managers mark as private are skipped. **Pause** stops collecting, **Delete all** removes everything, and removing the widget does both.
+**What you copy** stays in your Mac's memory. It's never saved or sent anywhere, and it's gone when you quit. Anything your password manager marks as private is skipped. Press **Pause** to stop collecting or **Delete all** to wipe it. Removing the widget does both.
 
-**Screen time** is kept in one file on your Mac, `~/Library/Application Support/AirNotch/screentime.json`, for 30 days. **Delete all** removes the file.
+**Your screen time** stays on your Mac for 30 days, in one file: `~/Library/Application Support/AirNotch/screentime.json`. **Delete all** removes it.
 
-## Keys
+## Prefer the keyboard?
 
-| Keys | What they do |
+| Press | To |
 | --- | --- |
-| Control-Option-N | Open or close |
+| Control-Option-N | Open or close AirNotch |
 | Left, Right, or Command-1 to 9 | Change tabs |
-| Tab, then Space | Move through the buttons and press one, after opening with the shortcut |
-| Escape | Close |
+| Tab, then Space | Move through the buttons and press one (when you opened it with the shortcut) |
+| Escape | Close it |
 
-## Building it
+## Build it yourself
 
-Needs Apple's command line tools for macOS 26 (`xcode-select --install`) and [bun](https://bun.sh).
+This part is for developers. You need Apple's command line tools for macOS 26 (`xcode-select --install`) and [bun](https://bun.sh).
 
     ./build.sh        # builds AirNotch.app and prints where it is
     ./build.sh all    # for Apple silicon and Intel
@@ -73,4 +83,4 @@ Needs Apple's command line tools for macOS 26 (`xcode-select --install`) and [bu
 
 ## License
 
-[MIT](LICENSE). `engine/js-yaml.mjs` is [js-yaml](https://github.com/nodeca/js-yaml), also MIT ([license](engine/js-yaml.LICENSE)). AirNotch isn't affiliated with Apple, Spotify, Discord or LRCLIB.
+AirNotch is free to use, change and share under the [MIT license](LICENSE). It includes [js-yaml](https://github.com/nodeca/js-yaml) (`engine/js-yaml.mjs`), which is [also MIT](engine/js-yaml.LICENSE). AirNotch isn't affiliated with Apple, Spotify, Discord or LRCLIB.
