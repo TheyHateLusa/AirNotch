@@ -13,7 +13,7 @@ struct MusicView: View {
             }.modifier(Tile())
         } else if let track = music.track {
             HStack(alignment: .top, spacing: notch.background == .glass ? 8 : 24) {
-                player(track).frame(width: notch.lyricsOn ? 196 : nil).modifier(Tile(fills: !notch.lyricsOn))
+                player(track).frame(width: notch.lyricsOn ? 232 : nil).modifier(Tile(fills: !notch.lyricsOn))
                 if notch.lyricsOn { LyricsPane().modifier(Tile()) }
             }
         } else {
@@ -23,22 +23,24 @@ struct MusicView: View {
 
     func player(_ track: Track) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
+            let large = notch.big && notch.lyricsOn // the big view has room for a proper cover
+            let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 Group { if let art = music.art { Image(nsImage: art).resizable().scaledToFit() } else { Color.white.opacity(0.1) } }
-                    .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 4))
+                    .frame(width: large ? 232 : 92, height: large ? 232 : 92).clipShape(RoundedRectangle(cornerRadius: large ? 12 : 8)).frame(maxWidth: large ? .infinity : nil)
                     .onTapGesture { music.openPlayer() }.help("Open \(music.player.name)")
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
-                    Text(track.artist).font(.system(size: 12)).opacity(0.7).lineLimit(1)
+                    Text(track.title).font(.system(size: 16, weight: .bold)).lineLimit(large ? 1 : 3).minimumScaleFactor(0.8)
+                    Text(track.artist).font(.system(size: 13)).opacity(0.7).lineLimit(1)
                 }.help("\(track.title), \(track.artist)")
-            }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            }.frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
             Scrubber(duration: track.duration)
             HStack {
-                control("backward.fill", 16, "Previous", music.back)
+                control("backward.fill", 18, "Previous", music.back)
                 Spacer()
-                control(music.playing ? "pause.fill" : "play.fill", 24, music.playing ? "Pause" : "Play", music.toggle)
+                control(music.playing ? "pause.fill" : "play.fill", 28, music.playing ? "Pause" : "Play", music.toggle)
                 Spacer()
-                control("forward.fill", 16, "Next", music.next)
+                control("forward.fill", 18, "Next", music.next)
             }.padding(.horizontal, 22)
         }
     }

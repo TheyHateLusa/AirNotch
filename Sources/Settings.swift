@@ -3,13 +3,14 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var notch: Notch
+    @EnvironmentObject var clipboard: Clipboard
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var loginProblem = false
     @AppStorage("player") private var player = "auto"
     var body: some View {
         Form {
-            Section("Tabs") {
-                ForEach(Tab.allCases, id: \.self) { Toggle($0.label, isOn: notch.shows($0)) }
+            Section("On your notch") {
+                ForEach(notch.order, id: \.self) { Toggle($0.label, isOn: notch.shows($0)) }
                 Picker("Opens on", selection: $notch.firstTab) {
                     Text("Last tab used").tag("last")
                     ForEach(notch.tabs, id: \.self) { Text($0.label).tag($0.rawValue) }
@@ -39,6 +40,10 @@ struct SettingsView: View {
                     Text("Delay: \(Int(notch.delay)) ms")
                     Text("For Bluetooth headphones, which play a little late. To fix one song, hover over its lyrics.")
                 }
+            }
+            Section("Clipboard history") {
+                Toggle(isOn: Binding(get: { !clipboard.paused }, set: { clipboard.pause(!$0) })) { Text("Keep what I copy"); Text("In this Mac’s memory only. Never saved to disk or sent anywhere, and gone when you quit.") }
+                LabeledContent("\(clipboard.clips.count) kept right now") { Button("Delete all") { clipboard.deleteAll() }.disabled(clipboard.clips.isEmpty) }
             }
             Section("Look") {
                 Picker("Background", selection: $notch.background) {

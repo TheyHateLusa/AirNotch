@@ -19,6 +19,7 @@ struct Clip: Identifiable, Equatable {
 final class Clipboard: ObservableObject {
     @Published private(set) var clips: [Clip] = []
     @Published private(set) var copied: UUID?
+    @Published private(set) var paused = UserDefaults.standard.bool(forKey: "clipboardPaused")
     private let board: NSPasteboard
     private var seen: Int
     private var timer: Timer?
@@ -43,6 +44,7 @@ final class Clipboard: ObservableObject {
     func check(from app: String?) {
         guard board.changeCount != seen else { return }
         seen = board.changeCount
+        guard !paused else { return }
         let types = Set((board.types ?? []).map(\.rawValue))
         guard types.isDisjoint(with: Self.secret), !Self.secretApps.contains(app ?? "") else { return }
         if let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { keep(.files(files)) }
@@ -77,6 +79,9 @@ final class Clipboard: ObservableObject {
     func pin(_ clip: Clip) { if let i = clips.firstIndex(where: { $0.id == clip.id }) { clips[i].pinned.toggle() } }
     func remove(_ clip: Clip) { clips.removeAll { $0.id == clip.id } }
     func clear() { clips.removeAll { !$0.pinned } }
+    func deleteAll() { clips = [] }
+    /// While paused, nothing copied is looked at, now or later.
+    func pause(_ on: Bool) { paused = on; seen = board.changeCount; UserDefaults.standard.set(on, forKey: "clipboardPaused") }
     func matching(_ search: String) -> [Clip] {
         let found = search.isEmpty ? clips : clips.filter { $0.words.localizedCaseInsensitiveContains(search) }
         return found.filter(\.pinned) + found.filter { !$0.pinned }
@@ -88,14 +93,19 @@ struct ClipboardView: View {
     @State private var search = ""
     var body: some View {
         if clipboard.clips.isEmpty {
-            Message(title: "Nothing copied yet", detail: "Things you copy show up here so you can copy them again. Passwords are skipped, and it all clears when you quit AirNotch.")
+            Message(title: clipboard.paused ? "Clipboard history is paused" : "Nothing copied yet",
+                    detail: clipboard.paused ? "Nothing you copy is being kept." : "Things you copy show up here so you can copy them again. They stay in this Mac’s memory, never on disk, and passwords are skipped.",
+                    action: clipboard.paused ? "Resume" : "Pause") { clipboard.pause(!clipboard.paused) }
         } else {
             VStack(spacing: 8) {
                 HStack(spacing: 10) {
                     TextField("Search", text: $search, prompt: Text("Search what you copied").foregroundStyle(.white.opacity(0.75))).textFieldStyle(.plain).font(.system(size: 13))
                         .padding(.horizontal, 11).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.14)))
-                    Button("Clear") { clipboard.clear() }.buttonStyle(Pill(solid: false)).help("Removes everything except pinned items")
+                    Button(clipboard.paused ? "Resume" : "Pause") { clipboard.pause(!clipboard.paused) }.buttonStyle(Pill(solid: clipboard.paused)).help(clipboard.paused ? "Start keeping what you copy" : "Stop keeping what you copy")
+                    if clipboard.clips.contains(where: { $0.pinned }) { Button("Clear") { clipboard.clear() }.buttonStyle(Pill(solid: false)).help("Removes everything except pinned items") }
+                    Button("Delete all") { clipboard.deleteAll() }.buttonStyle(Pill(solid: false)).help("Removes everything, pinned items too")
                 }
+                if clipboard.paused { Text("Paused. Nothing you copy is being kept.").font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading) }
                 let found = clipboard.matching(search)
                 if found.isEmpty { Text("Nothing matches “\(search)”.").font(.system(size: 13)).opacity(0.7).frame(maxHeight: .infinity) }
                 else { ScrollView(showsIndicators: false) { LazyVStack(spacing: 2) { ForEach(found) { ClipRow(clip: $0) } } } }

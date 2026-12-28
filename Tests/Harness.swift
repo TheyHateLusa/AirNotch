@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import EventKit
 import SwiftUI
 
@@ -10,6 +11,7 @@ import SwiftUI
         Task { @MainActor in
             logic()
             await screens(folder)
+            if locked { print("SCREEN LOCKED: buttons were pressed through accessibility, not with mouse clicks") }
             print(failures == 0 ? "ALL PASSED (\(checks) checks)" : "\(failures) FAILED of \(checks)")
             exit(failures == 0 ? 0 : 1)
         }
@@ -39,8 +41,57 @@ import SwiftUI
         c.clear(); check("clipboard: clear keeps pins", c.clips.map(\.words) == ["two"])
         c.watch(false); check("clipboard: switching the tab off forgets everything", c.clips.isEmpty)
 
-        // Reminders and calendar
+        copy("kept"); c.pin(c.clips[0]); c.pause(true); copy("while paused"); check("clipboard: paused means nothing is kept", c.clips.map(\.words) == ["kept"])
+        c.pause(false); c.check(from: nil); check("clipboard: resuming doesn't pick up what was copied while paused", c.clips.count == 1)
+        c.deleteAll(); check("clipboard: delete all takes pins too", c.clips.isEmpty)
+
         let cal = Calendar.current, now = cal.date(from: DateComponents(year: 2027, month: 1, day: 5, hour: 9))!
+
+        // What's on the notch
+        check("order: saved order wins, unknown names drop, new tabs go last", Notch.fullOrder(["timer", "gone", "music"]).prefix(3) == [.timer, .music, .links] && Notch.fullOrder([]).count == Tab.allCases.count)
+        let n = Notch(); check("starts with the basics, extras can be added", Set(n.tabs) == Tab.starters)
+        n.shows(.links).wrappedValue = false; n.move(.clipboard, -1); check("order: moving skips hidden tabs", n.tabs.prefix(2) == [.clipboard, .music])
+        n.move(.clipboard, -1); check("order: the first can't go further", n.tabs.first == .clipboard)
+        n.glance(.memory, true); n.glance(.battery, true); check("order and readouts are remembered", Notch().tabs == n.tabs && Notch().glances == [.battery, .memory])
+        for k in ["tabOrder", "linksOn", "glances"] { UserDefaults.standard.removeObject(forKey: k) }
+
+        // System monitor
+        check("monitor: busy share", abs((Monitor.busy(from: [10, 10, 100, 0], to: [20, 20, 180, 0]) ?? 0) - 0.2) < 0.0001 && Monitor.busy(from: [], to: [1, 1, 1, 1]) == nil && Monitor.busy(from: [1, 1, 1, 1], to: [1, 1, 1, 1]) == nil)
+        check("monitor: counters may wrap around", Monitor.busy(from: [UInt32.max, 0, 0, 0], to: [49, 0, 50, 0]) == 0.5)
+        let m = Monitor(); m.watch(true); m.watch(true); m.watch(false); let kept = m.watching; m.watch(false)
+        check("monitor: measures while anything shows it, then stops", kept && !m.watching)
+        check("monitor: real readings make sense", m.memory.used > 1e9 && m.memory.used < m.memory.total && m.disk.free > 0 && m.disk.free < m.disk.total)
+        check("time in words", [30, 60, 3600, 11_520].map(span) == ["under 1m", "1m", "1h", "3h 12m"])
+
+        // Screen time
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("airnotch-test-\(getpid()).json"), st = ScreenTime(file: file)
+        let midnight = cal.startOfDay(for: now)
+        st.pretend(since: midnight - 60, "a"); st.flush(midnight + 30)
+        check("screen time: splits at midnight", st.total(midnight - 1) == 60 && st.total(midnight) == 30)
+        st.flush(midnight + 4000); check("screen time: a long gap is sleep, not use", st.total(midnight) == 30)
+        st.leave(true, now: midnight + 4010); st.flush(midnight + 4060); check("screen time: a locked screen doesn't count", st.total(midnight) == 40)
+        st.leave(false, now: midnight + 4070); st.front("b", now: midnight + 4080); st.flush(midnight + 4180); check("screen time: switching apps, most used first", st.top(midnight).map(\.id) == ["b", "a"] && st.total(midnight) == 150)
+        st.save(); check("screen time: survives a restart", ScreenTime(file: file).total(midnight) == 150)
+        for d in 1...40 { let t = midnight + Double(d) * 86_400; st.pretend(since: t, "a"); st.flush(t + 5) }; check("screen time: keeps thirty days", st.days.count == 30)
+        st.deleteAll(); check("screen time: delete all removes the file", st.days.isEmpty && !FileManager.default.fileExists(atPath: file.path))
+
+        // Bluetooth and sound
+        let report = Data(#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_on"},"device_connected":[{"Buds":{"device_address":"AA:01","device_batteryLevelLeft":"34%","device_batteryLevelRight":"60%","device_minorType":"Headphones"}}],"device_not_connected":[{"Old Mouse":{"device_address":"AA:02","device_minorType":"Mouse"}},{"Mystery":{"device_address":"AA:03"}}]}]}"#.utf8)
+        let g = Gadget.read(report) ?? []
+        check("bluetooth: connected first, lowest battery shown", g.map(\.name) == ["Buds", "Mystery", "Old Mouse"] && g[0].connected && g[0].battery == 34 && !g[2].connected)
+        check("bluetooth: asks twice before dropping a mouse", g[2].steers && !g[0].steers)
+        check("bluetooth: knows when it's off", Gadget.read(Data(#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_off"}}]}"#.utf8)) == nil && Gadget.read(Data())?.isEmpty == true)
+        let real = Devices(); real.readSpeakers(); check("sound: reads the real speakers without changing them", !real.speakers.isEmpty && real.speakers.contains { $0.id == real.speaker && !$0.name.isEmpty })
+
+        let p = Process(), out = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler"); p.arguments = ["SPBluetoothDataType", "-json"]; p.standardOutput = out; try? p.run()
+        let mine = Gadget.read(out.fileHandleForReading.readDataToEndOfFile()); check("bluetooth: this Mac's own list can be read (\(mine?.count ?? 0) devices)", mine == nil || mine!.allSatisfy { !$0.name.isEmpty && !$0.id.isEmpty })
+
+        // Discord
+        check("discord: reads copied links", Discord.path("https://discord.com/channels/123/456") == "123/456" && Discord.path(" https://discord.com/channels/@me/99 ") == "@me/99" && Discord.path("https://ptb.discord.com/channels/1/2/3") == "1/2/3")
+        check("discord: refuses everything else", ["https://discord.com.evil.com/channels/1/2", "http://discord.com/channels/1/2", "https://discord.com/channels/1", "https://discord.com/channels/1/x", "https://discord.com/channels/../2", "https://discord.com/invite/abc", "javascript:1", ""].allSatisfy { Discord.path($0) == nil })
+        check("discord: opens the app if it's there, the site if not", Discord.address("1/2", installed: true).absoluteString == "discord://-/channels/1/2" && Discord.address("1/2", installed: false).absoluteString == "https://discord.com/channels/1/2")
+
+        // Reminders and calendar
         check("reminder: plain text has no date", Today.read("  buy milk ").title == "buy milk" && Today.read("buy milk").due == nil)
         let mom = Today.read("Call mom tomorrow at 5pm")
         check("reminder: takes the date out of the words", mom.title == "Call mom" && mom.due.map { cal.component(.hour, from: $0) == 17 && cal.isDateInTomorrow($0) } == true)
@@ -110,6 +161,12 @@ import SwiftUI
 
     func screens(_ folder: String) async {
         clipboard = Clipboard(NSPasteboard(name: .init("notch.test.ui")))
+        devices.fake = true
+        devices.speakers = [Speaker(id: 1, name: "MacBook Speakers", kind: kAudioDeviceTransportTypeBuiltIn), Speaker(id: 2, name: "Studio Buds", kind: kAudioDeviceTransportTypeBluetooth), Speaker(id: 3, name: "Living Room TV", kind: kAudioDeviceTransportTypeAirPlay)]
+        devices.speaker = 1; devices.volume = 0.6
+        devices.gadgets = [Gadget(id: "1", name: "Studio Buds", kind: "Headphones", connected: true, battery: 72), Gadget(id: "2", name: "Magic Mouse", kind: "Mouse", connected: true, battery: 31), Gadget(id: "3", name: "Kitchen Speaker", kind: "Speaker", connected: false, battery: nil)]
+        screenTime = ScreenTime(file: FileManager.default.temporaryDirectory.appendingPathComponent("airnotch-ui-\(getpid()).json"))
+        for t in Tab.allCases { notch.shows(t).wrappedValue = true }
         setUpPanel()
         func save(_ name: String) async {
             await wait(0.35) // let the tab change finish
@@ -132,6 +189,7 @@ import SwiftUI
         let art = NSImage(size: CGSize(width: 128, height: 128), flipped: false) { r in NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])!.draw(in: r, angle: 40); return true }
         music.demo(Track(id: "demo", title: "Paper Lanterns", artist: "Test Band", album: "Demo", duration: 200_000, art: ""), art, Lyrics(kind: "synced", lines: lines), at: 9000)
         await wait(1.4); await save("rich")
+        if CommandLine.arguments.contains("--new") { return await widgets(save) }
         await wait(1); let rich = await cpu(3); await save("rich-next")
         if CommandLine.arguments.contains("--look") { music.playing = true; await look(folder); exit(0) }
         if CommandLine.arguments.contains("--power") {
@@ -167,7 +225,7 @@ import SwiftUI
 
         await press("Notes"); await press("Notes", field: true); type("Rehearsal moved to Friday"); await wait(0.3); await save("notes")
         check("notes save as you type", UserDefaults.standard.string(forKey: "note") == "Rehearsal moved to Friday")
-        check("stays open while typing", busy)
+        needsKeys("stays open while typing", busy)
 
         await press("Timer"); await press("5 min"); check("timer preset", timer.minutes == 5); await press("Start"); check("timer starts", timer.ends != nil); await wait(0.3); await save("timer")
         await press("Pause"); check("timer pauses", timer.left != nil); await press("Reset"); check("timer resets", timer.left == nil)
@@ -176,7 +234,8 @@ import SwiftUI
         await press("Clear shelf"); check("shelf clears", shelf.files.isEmpty)
 
         // Things that used to sit under or over something else
-        for look in [Background.glass, .cover] {
+        if locked { print("SKIPPED: six checks that need real mouse clicks (the ••• menu and clicks near the lyrics)") }
+        else { for look in [Background.glass, .cover] {
             notch.background = look; notch.big = false; notch.tab = .music; music.jumpDemo(17000); await wait(0.9)
             let seeks = music.seeks, size = notch.size; var opened = false
             let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in opened = true; (n.object as? NSMenu)?.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0.05, inModes: [.eventTracking, .common]) }
@@ -186,7 +245,7 @@ import SwiftUI
             check("\(look): clicks along the top never jump the song", music.seeks == seeks)
             await click(NSPoint(x: panel.frame.width / 2 + size.width / 2 - 200, y: panel.frame.height - inset - 105))
             check("\(look): clicking a lyric still jumps to it", music.seeks == seeks + 1)
-        }
+        } }
         notch.background = .glass
         for big in [false, true] {
             notch.big = big; await wait(0.5); showSettings(); await wait(0.6)
@@ -203,7 +262,7 @@ import SwiftUI
         check("the last tab can't be hidden", notch.tabs.count == 1); for t in Tab.allCases { notch.shows(t).wrappedValue = true }
         notch.keepAwake(true); await wait(0.3); await press("Stop keeping awake"); check("keep awake turns off", notch.awake == nil)
         key(53); check("Escape closes", !notch.open); await wait(0.7); check("and the panel goes away", !panel.isVisible)
-        pressedHotkey(); await wait(0.5); check("shortcut opens and holds", notch.open && staying && panel.isKeyWindow)
+        pressedHotkey(); await wait(0.5); check("shortcut opens and holds", notch.open && staying); needsKeys("and takes the keyboard", panel.isKeyWindow)
         notch.tab = .music; panel.makeFirstResponder(nil); key(124); check("arrow moves to the next tab", notch.tab == .links); key(123); check("and back", notch.tab == .music)
         clickedAway(); check("clicking elsewhere closes", !notch.open); await wait(0.6)
         offer(Peek(title: "Call mom", detail: "Reminder, due now", tab: .today)); await wait(0.6); check("peek drops down", notch.open && notch.peek != nil); await save("peek")
@@ -219,6 +278,52 @@ import SwiftUI
         settings.orderOut(nil)
     }
 
+    /// Walks through the controls with the Tab key, for people who don't use a mouse.
+    func tabbing() async {
+        func press(_ c: String, _ code: UInt16) async {
+            panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!)
+            await wait(0.02)
+        }
+        func stops() async -> Set<String> {
+            var seen: Set<String> = []; panel.makeFirstResponder(nil)
+            for _ in 0..<26 { await press("\t", 48); if let v = panel.firstResponder as? NSView { seen.insert("\(v.convert(v.bounds, to: nil).integral)") } }
+            return seen
+        }
+        notch.keys = false; notch.tab = .timer; await wait(0.4); check("keyboard: buttons leave the keyboard alone when the mouse opened the notch", await stops().isEmpty)
+        notch.keys = true
+        for tab in Tab.allCases { notch.tab = tab; await wait(0.4); let n = await stops().count; check("keyboard: Tab reaches the buttons in \(tab.label) (\(n))", n >= Tab.allCases.count + 1) }
+        notch.tab = .timer; await wait(0.4); panel.makeFirstResponder(nil); await press("\t", 48); await press("\t", 48); await press(" ", 49); await wait(0.2)
+        check("keyboard: Space presses the button", notch.tab != .timer); notch.keys = false; panel.makeFirstResponder(nil)
+    }
+
+    func widgets(_ save: (String) async -> Void) async {
+        await tabbing()
+        // The newer widgets
+        await press("Sound and Bluetooth"); await save("devices")
+        await press("Studio Buds"); check("clicking a speaker switches to it", devices.speaker == 2)
+        await press("Disconnect Magic Mouse"); let asked = devices.busy == nil; await press("Really disconnect Magic Mouse"); check("a mouse needs a second click to disconnect", asked && devices.busy == "2")
+        await save("devices-busy"); devices.busy = nil; await press("Connect Kitchen Speaker"); check("connect is asked for", devices.busy == "3"); devices.busy = nil
+        await press("Mute mic"); check("mic mutes", devices.micOff); notch.tab = .music; await save("mic-off"); await press("Turn microphone back on"); check("the red mic turns it back on", !devices.micOff)
+        devices.bluetoothOff = true; devices.gadgets = []; devices.volume = nil; devices.problem = "Kitchen Speaker didn’t answer. Is it on and close by?"; notch.tab = .devices; await save("devices-off")
+        await press("System monitor"); await wait(3); check("monitor fills in", !monitor.history.isEmpty && monitor.watching); await save("monitor")
+        await press("Screen time"); await save("screentime-start")
+        let base = Date(); var demo: [String: [String: Double]] = [:]
+        for (d, h) in [(0, 1.0), (1, 1.6), (2, 0.7), (3, 1.2), (4, 0.2), (5, 1.9), (6, 1.1)] { demo[ScreenTime.key(base - Double(d) * 86_400)] = ["com.apple.Safari": 5400 * h, "com.apple.Notes": 2700 * h, "com.apple.Music": 1500 * h, "com.apple.Terminal": 800 * h] }
+        screenTime.demo(demo); await save("screentime")
+        await press("Delete all"); let safe = !screenTime.days.isEmpty; await press("Really delete it all?"); check("screen time asks before deleting", safe && screenTime.days.isEmpty); screenTime.count(false)
+        await press("Discord"); await save("discord-empty")
+        await press("Name", field: true); type("game night"); await press("Discord link", field: true); type("https://discord.com/channels/12/34"); await press("Add")
+        check("a pasted Discord link is saved with its name", discord.channels == [Channel(name: "game night", path: "12/34")]); _ = discord.add("https://discord.com/channels/@me/56", "Sam"); await save("discord")
+        await press("Add or remove widgets"); check("the plus opens the picker", notch.adding); await save("gallery")
+        await press("Move Links earlier"); check("the picker reorders", notch.tabs.prefix(2) == [.links, .music]); await press("Move Links later")
+        await press("Remove Links"); check("the picker removes, and stays open", !notch.tabs.contains(.links) && notch.adding); notch.shows(.links).wrappedValue = true
+        await press("Done"); check("done closes the picker", !notch.adding)
+        for g in Glance.allCases { notch.glance(g, true) }; notch.tab = .music; await wait(1.3); await save("glances"); for g in Glance.allCases { notch.glance(g, false) }
+        let b = NSPasteboard(name: .init("notch.test.ui")); for s in ["Meet at 7", "https://example.com"] { b.clearContents(); b.setString(s, forType: .string); clipboard.check(from: nil) }
+        notch.tab = .clipboard; await press("Pause"); check("clipboard pause button", clipboard.paused); await save("clipboard-paused"); await press("Resume"); check("and resume", !clipboard.paused)
+        await press("Delete all"); check("clipboard delete all button", clipboard.clips.isEmpty)
+    }
+
     /// Pictures of the real glass, which only the window server can draw. macOS lets an app photograph its own windows, so this shows a
     /// made-up desktop behind the notch and never the actual screen.
     func look(_ folder: String) async {
@@ -231,7 +336,7 @@ import SwiftUI
         for (name, view) in [("wave", AnyView(CoverBackdrop(colors: [.blue, .teal, .cyan, .mint, .blue, .teal, .indigo, .blue, .cyan], moving: false).brightness(0.1))),
                              ("page", AnyView(Text(String(repeating: "A white page full of ordinary black words to read. ", count: 90)).foregroundStyle(.black).padding().frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)))] {
             desk.contentView = NSHostingView(rootView: view); desk.setFrame(box, display: true); desk.orderFrontRegardless(); panel.orderFrontRegardless()
-            for tab in [Tab.music, .today, .timer, .shelf] {
+            for tab in [Tab.music, .devices, .monitor, .shelf] {
                 notch.clearGlass = tab == .shelf // the last one is the brighter glass, with music
 
                 today.remindersOK = tab == .today; today.calendarOK = tab == .today
@@ -246,26 +351,36 @@ import SwiftUI
     // MARK: Helpers
 
     func check(_ what: String, _ ok: Bool) { checks += 1; print(ok ? "ok" : "FAILED:", what, String(format: "(%.1fs)", ProcessInfo.processInfo.systemUptime - began)); if !ok { failures += 1 } }
+    /// macOS gives no window the keyboard while the screen is locked.
+    func needsKeys(_ what: String, _ ok: Bool) { if locked { print("SKIPPED:", what) } else { check(what, ok) } }
     func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
     func cpu(_ s: Double) async -> Double { let a = clock(); await wait(s); return Double(clock() - a) / Double(CLOCKS_PER_SEC) / s * 100 }
 
     /// Finds a control by its accessibility label, so this also proves every control has one.
     func press(_ label: String, field: Bool = false) async {
         await wait(0.45)
-        var found: [NSRect] = []
+        var found: [(rect: NSRect, node: NSObject)] = []
         func look(_ e: NSObject, _ depth: Int) {
             guard depth < 40 else { return }
             func ask(_ key: String) -> Any? { e.responds(to: NSSelectorFromString(key)) ? e.value(forKey: key) : nil }
             let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityPlaceholderValue"].compactMap { ask($0) as? String }
             let isField = ["AXTextArea", "AXTextField"].contains(ask("accessibilityRole") as? String ?? "")
-            if names.contains(label) || (label == "Call mom" && names.contains { $0.hasPrefix(label) }), !field || isField, let r = ask("accessibilityFrame") as? NSRect { found.append(r) }
+            if names.contains(label) || (label == "Call mom" && names.contains { $0.hasPrefix(label) }), !field || isField, let r = ask("accessibilityFrame") as? NSRect { found.append((r, e)) }
             (ask("accessibilityChildren") as? [NSObject] ?? []).forEach { look($0, depth + 1) }
         }
         look(panel.contentView!, 0)
-        guard let r = found.last(where: { $0.width > 0 }) else { check("found “\(label)” on screen", false); return }
+        guard let (r, node) = found.last(where: { $0.rect.width > 0 }) else { check("found “\(label)” on screen", false); return }
         let p = panel.convertPoint(fromScreen: NSPoint(x: r.midX, y: r.midY))
+        if locked {
+            // macOS ignores mouse clicks while the screen is locked, so press the way VoiceOver would. Real clicks need an unlocked screen.
+            if let box = panel.contentView!.hitTest(p) as? NSTextField { panel.makeFirstResponder(box) }
+            else if let box = panel.contentView!.hitTest(p) as? NSTextView { panel.makeFirstResponder(box) }
+            else { _ = node.perform(NSSelectorFromString("accessibilityPerformPress")) }
+            return await wait(0.15)
+        }
         await click(p)
     }
+    var locked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] != nil }
     func click(_ p: NSPoint) async {
         func event(_ type: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
         NSApp.postEvent(event(.leftMouseUp), atStart: false) // text fields wait for this inside the mouse-down

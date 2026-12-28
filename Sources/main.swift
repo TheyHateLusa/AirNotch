@@ -12,10 +12,11 @@ extension NSWindow.Level {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let notch = Notch(), music = Music(), timer = Countdown(), shelf = Shelf(), links = Links(), today = Today()
-    var clipboard = Clipboard()
+    var clipboard = Clipboard(), devices = Devices(), screenTime = ScreenTime(), discord = Discord()
+    let monitor = Monitor()
     let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: Notch.maxWidth, height: Notch.maxHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     lazy var settings: NSWindow = {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environmentObject(notch)))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environmentObject(notch).environmentObject(clipboard)))
         window.title = "Customize AirNotch"; window.level = .aboveNotch; window.setContentSize(CGSize(width: 440, height: 460)); window.styleMask = [.titled, .closable]; window.isReleasedWhenClosed = false
         return window
     }()
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func root(_ inset: CGFloat) -> some View {
         RootView(inset: inset).environmentObject(notch).environmentObject(music).environmentObject(timer).environmentObject(shelf)
             .environmentObject(links).environmentObject(clipboard).environmentObject(today)
+            .environmentObject(devices).environmentObject(screenTime).environmentObject(discord).environmentObject(monitor)
     }
 
     func setUpPanel() {
@@ -58,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for name in [NSWindow.willCloseNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.async { self?.mouse(nil) } }
         }
+        devices.restore() // in case it crashed with the microphone muted
         music.start()
         startTabs()
         hotkey.set(notch.hotkeyOn)
@@ -72,11 +75,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let on = Set(notch.tabs)
         if on.contains(.clipboard) != running.contains(.clipboard) { clipboard.watch(on.contains(.clipboard)) }
         if on.contains(.today), !running.contains(.today) { today.start() } else if !on.contains(.today) { today.stop() }
+        screenTime.run(on.contains(.screenTime))
         running = on
     }
 
     /// Opening the app again (from Finder or Spotlight) drops the notch down.
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { show(for: 4); return false }
+
+    func applicationWillTerminate(_ note: Notification) { devices.restore(); screenTime.run(false) }
 
     func showSettings() {
         if !settings.isVisible, let s = screen {
@@ -128,10 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func pressedHotkey() {
         if notch.open, notch.peek == nil { hide(); return }
         notch.peek = nil
-        chooseFirstTab(); staying = true; show(); panel.makeKeyAndOrderFront(nil)
+        chooseFirstTab(); staying = true; notch.keys = true; show(); panel.makeKeyAndOrderFront(nil)
     }
 
-    /// Escape closes, Command-1 to 7 picks a tab, and the arrows move between tabs when nothing is being typed.
+    /// Escape closes, Command-1 to 9 picks a tab, and the arrows move between tabs when nothing is being typed.
     func typed(_ e: NSEvent) -> Bool {
         guard notch.open, e.window === panel else { return false }
         if e.keyCode == 53 { hide(); return true }
@@ -183,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastDrag = NSPasteboard(name: .drag).changeCount
         music.watch(false)
         today.closed()
-        _ = later(0.45) { if !$0.notch.open { $0.panel.orderOut(nil); $0.notch.onScreen = false; $0.notch.peek = nil } }
+        _ = later(0.45) { if !$0.notch.open { $0.panel.orderOut(nil); $0.notch.onScreen = false; $0.notch.keys = false; $0.notch.peek = nil } }
     }
 }
 

@@ -8,15 +8,28 @@ A free, open source notch for the top of your Mac's screen. It stays hidden unti
 - **Links**: websites, apps and folders, one click away.
 - **Clipboard**: things you copied, so you can copy them again.
 - **Reminders and calendar**: Apple's own, so they match your iPhone. Type "call mom tomorrow at 5pm" to add one.
+- **Sound and Bluetooth**: switch speakers, connect or disconnect paired devices, see their battery, and mute your mic in every app at once.
+- **System monitor**: processor, memory, storage, battery and network.
+- **Screen time**: how long each app is in front. Off until you start it.
+- **Discord**: one-click jumps to the chats and channels you choose. It can't read messages or control calls, because Discord doesn't allow that without its approval.
 - **Notes, a timer, a file shelf**, and a switch that keeps your Mac awake.
 
-Turn off anything you don't want: right-click its tab, or use the ••• menu. **Customize** has the rest.
+Press **+** to add, remove or reorder them. Sound, System monitor, Screen time and Discord start off. **Customize**, in the ••• menu, has the rest.
 
 ## Is it safe?
 
 You can read all of the code here, or build it yourself with the steps below.
 
-**What leaves your Mac:** song titles, artists, albums and lengths go to LRCLIB to find lyrics. Album covers come from Spotify. For Apple Music they come from the Music app itself, or from Apple's public song search (itunes.apple.com) when the app has none, which gets the title and artist. The icon for a saved website is requested from that website. Nothing else is sent. There is no account, no ads and no tracking.
+**Every outside service it talks to:**
+
+| Service | What it gets | When |
+| --- | --- | --- |
+| [LRCLIB](https://lrclib.net) | Song title, artist, album and length | A song starts and lyrics are needed |
+| Spotify's image server | A request for the album cover | A Spotify song starts |
+| Apple's public song search (itunes.apple.com) and image server | Song title and artist, then a request for the cover | An Apple Music song has no cover in the Music app |
+| Websites you save in Links | A request for their icon | You add one, and when AirNotch starts |
+
+Like any website you visit, these can see your internet address. Nothing else is sent. There is no account, no ads and no tracking. The Discord widget only opens the Discord app, or discord.com if you don't have it.
 
 **What it asks for, and only when you use that part:**
 
@@ -25,8 +38,11 @@ You can read all of the code here, or build it yourself with the steps below.
 | Controlling Spotify or Music | To see what's playing, and to pause, skip and scrub |
 | Reminders | To show, add and check off your reminders |
 | Calendars | To show your next events and their call links |
+| Bluetooth | To connect or disconnect a device when you click it |
 
-**Your clipboard** is kept in memory only. It is never saved or sent, it clears when you quit, and items that password managers mark as private are skipped.
+**Your clipboard** is kept in memory only. It is never saved or sent, it clears when you quit, and items that password managers mark as private are skipped. **Pause** stops collecting, **Delete all** removes everything, and removing the widget does both.
+
+**Screen time** is kept in one file on your Mac, `~/Library/Application Support/AirNotch/screentime.json`, for 30 days. **Delete all** removes the file.
 
 **Opening it the first time:** AirNotch isn't registered with Apple, which costs $99 a year, so macOS will warn you. Open it once, then go to System Settings, Privacy & Security, and choose Open Anyway.
 
@@ -35,7 +51,8 @@ You can read all of the code here, or build it yourself with the steps below.
 | Keys | What they do |
 | --- | --- |
 | Control-Option-N | Open or close |
-| Left, Right, or Command-1 to 7 | Change tabs |
+| Left, Right, or Command-1 to 9 | Change tabs |
+| Tab, then Space | Move through the buttons and press one, after opening with the shortcut |
 | Escape | Close |
 
 ## Building it
