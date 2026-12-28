@@ -30,7 +30,7 @@ actor LyricsFinder {
         if exact == nil, search == nil, let failure { throw failure }
         let answer = js.objectForKeyedSubscript("chooseLyrics")?.call(withArguments: [exact ?? "", search ?? "", Self.json(["title": track.title, "artist": track.artist, "duration": track.duration])])?.toString() ?? ""
         let lyrics = try JSONDecoder().decode(Lyrics.self, from: Data(answer.utf8))
-        if failure == nil { cache[track.id] = lyrics }
+        if failure == nil { if cache.count >= 100 { cache = [:] }; cache[track.id] = lyrics }
         return lyrics
     }
 

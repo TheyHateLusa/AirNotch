@@ -18,7 +18,7 @@ struct SettingsView: View {
             }
             Section("General") {
                 Toggle(isOn: $notch.peeksOn) { Text("Drop down when something is due"); Text("For reminders, and five minutes before meetings. Silent, and never over a full-screen app.") }
-                Toggle("Open with Control-Option-N", isOn: $notch.hotkeyOn)
+                Toggle(isOn: $notch.hotkeyOn) { Text("Open with Control-Option-N"); if notch.hotkeyTaken { Text("Another app is using this shortcut, so it won’t open AirNotch.") } }
                 Toggle(isOn: $atLogin) { Text("Open at login"); if loginProblem { Text("macOS didn’t allow that. Try System Settings, General, Login Items.") } }
                     .onChange(of: atLogin) { _, on in
                         guard on != (SMAppService.mainApp.status == .enabled) else { return }

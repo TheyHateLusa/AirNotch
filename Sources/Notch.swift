@@ -1,4 +1,3 @@
-import ServiceManagement
 import SwiftUI
 
 enum Tab: String, CaseIterable { case music, links, clipboard, today, notes, timer, shelf, devices, monitor, screenTime, discord
@@ -33,6 +32,7 @@ final class Notch: ObservableObject {
     @Published var adding = false // choosing what's on the notch
     @Published var peek: Peek?
     @Published var awake: NSObjectProtocol?
+    @Published var hotkeyTaken = false // by another app
     @AppStorage("lyricsOn") var lyricsOn = true { willSet { objectWillChange.send() } }
     @AppStorage("richOn") var richOn = true { willSet { objectWillChange.send() } }
     @AppStorage("big") var big = false { willSet { objectWillChange.send() } }
@@ -320,16 +320,22 @@ struct Tile: ViewModifier {
 
 // MARK: Shared pieces
 
-/// Lets the Tab key reach a button, shows where it is, and lets Space or Return press it. SwiftUI leaves this out for custom button looks.
+/// Lets the Tab key reach a button, or anything else through `Keys`, and shows where it is. SwiftUI leaves this out for custom looks.
 struct Keyed<Look: ButtonStyle>: View {
     let configuration: PrimitiveButtonStyleConfiguration, look: Look, radius: CGFloat
-    @Environment(\.keysOn) var keysOn
-    @FocusState private var here: Bool
     var body: some View {
         Button(configuration).buttonStyle(look)
-            .focusable(keysOn, interactions: .edit).focused($here).focusEffectDisabled()
+            .modifier(Keys(keys: [.space, .return], radius: radius) { _ in configuration.trigger() })
+    }
+}
+struct Keys: ViewModifier {
+    let keys: Set<KeyEquivalent>, radius: CGFloat, run: (KeyEquivalent) -> Void
+    @Environment(\.keysOn) var keysOn
+    @FocusState private var here: Bool
+    func body(content: Content) -> some View {
+        content.focusable(keysOn, interactions: .edit).focused($here).focusEffectDisabled()
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.white, lineWidth: here ? 2 : 0).padding(-2).allowsHitTesting(false))
-            .onKeyPress(keys: [.space, .return], phases: .down) { _ in configuration.trigger(); return .handled }
+            .onKeyPress(keys: keys, phases: .down) { run($0.key); return .handled }
     }
 }
 

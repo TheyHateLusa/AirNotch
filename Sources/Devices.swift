@@ -102,21 +102,22 @@ final class Devices: NSObject, ObservableObject {
         if current != 0, !Self.silent(current) { restore(); micOff = false; problem = "\(Audio.name(current)) can’t be muted from here." }
     }
     static func silent(_ mic: AudioDeviceID) -> Bool { Audio.number(mic, kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput) == 1 || Audio.level(mic, Audio.main, kAudioObjectPropertyScopeInput) == 0 }
-    /// Puts every microphone AirNotch turned off back how it was. Also runs at launch and when quitting.
+    /// Puts every microphone AirNotch turned off back how it was. One that's unplugged is remembered until it returns. Also runs at launch and when quitting.
     func restore() {
-        let levels = before.isEmpty ? (UserDefaults.standard.dictionary(forKey: "micLevels") as? [String: Double] ?? [:]).mapValues(Float32.init) : before
-        for mic in Audio.devices(kAudioObjectPropertyScopeInput) { if let level = levels[Audio.uid(mic)] {
+        if before.isEmpty { before = (UserDefaults.standard.dictionary(forKey: "micLevels") as? [String: Double] ?? [:]).mapValues(Float32.init) }
+        for mic in Audio.devices(kAudioObjectPropertyScopeInput) { if let level = before.removeValue(forKey: Audio.uid(mic)) {
             Audio.set(mic, kAudioDevicePropertyMute, UInt32(0), kAudioObjectPropertyScopeInput)
             if Audio.level(mic, Audio.main, kAudioObjectPropertyScopeInput) == 0 { Audio.set(mic, Audio.main, level, kAudioObjectPropertyScopeInput) }
         } }
-        before = [:]; UserDefaults.standard.removeObject(forKey: "micLevels")
+        UserDefaults.standard.set(before.isEmpty ? nil : before, forKey: "micLevels")
+        if !before.isEmpty { listen() }
     }
     private func listen() {
         guard !listening else { return }
         listening = true
         for p in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
             var a = Audio.address(p)
-            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, .main) { [weak self] _, _ in self?.silence() }
+            AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, .main) { [weak self] _, _ in if let self { self.micOff ? self.silence() : self.restore() } }
         }
     }
 

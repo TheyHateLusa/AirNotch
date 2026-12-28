@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer.onRing = { [weak self] in self?.notch.peek = nil; self?.notch.tab = .timer; self?.show(for: 8) }
         today.onDue = { [weak self] in self?.offer($0) }
         notch.openSettings = { [weak self] in self?.showSettings() }
-        notch.hotkeyChanged = { [weak self] in if let self { self.hotkey.set(self.notch.hotkeyOn) } }
+        notch.hotkeyChanged = { [weak self] in if let self { self.notch.hotkeyTaken = !self.hotkey.set(self.notch.hotkeyOn) } }
         notch.tabsChanged = { [weak self] in self?.startTabs() }
     }
 
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         devices.restore() // in case it crashed with the microphone muted
         music.start()
         startTabs()
-        hotkey.set(notch.hotkeyOn)
+        notch.hotkeyChanged()
         // Say hello once, so it's clear where the notch lives.
         if !UserDefaults.standard.bool(forKey: "greeted") { UserDefaults.standard.set(true, forKey: "greeted"); show(for: 5) }
         #endif
@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ note: Notification) { devices.restore(); screenTime.run(false) }
 
     func showSettings() {
+        notch.hotkeyChanged() // another app may have taken or freed the shortcut since
         if !settings.isVisible, let s = screen {
             // Just under the notch if there's room, otherwise as low as it goes. Either way it stays in front.
             settings.layoutIfNeeded()

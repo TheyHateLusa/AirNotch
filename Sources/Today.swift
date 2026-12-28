@@ -14,18 +14,19 @@ final class Today: ObservableObject {
     var onDue: (Peek) -> Void = { _ in }
     private var store = EKEventStore()
     private var justDone: Set<String> = []
-    private var alarm: Timer?
+    private(set) var alarm: Timer?
     private var announced: Set<String> = []
 
-    private var listening = false
+    private var on = false, listening = false
     func start() {
+        on = true
         defer { refresh() }
         guard !listening else { return }
         listening = true
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
     }
-    func stop() { alarm?.invalidate(); alarm = nil }
+    func stop() { on = false; alarm?.invalidate(); alarm = nil }
 
     func connect(_ kind: EKEntityType) {
         let status = EKEventStore.authorizationStatus(for: kind)
@@ -43,6 +44,7 @@ final class Today: ObservableObject {
     }
 
     func refresh() {
+        guard on else { return } // the calendar keeps announcing changes after the widget is removed
         let now = Date()
         if calendarOK {
             let query = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(24 * 3600), calendars: nil)
@@ -77,22 +79,26 @@ final class Today: ObservableObject {
     }
 
     func add(_ typed: String) -> Bool {
-        let (title, due) = Self.read(typed)
+        let (title, due, timed) = Self.read(typed)
         guard !title.isEmpty, let list = store.defaultCalendarForNewReminders() else { return false }
         let r = EKReminder(eventStore: store)
         r.title = title; r.calendar = list
-        if let due { r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due); r.addAlarm(EKAlarm(absoluteDate: due)) }
+        if let due { r.dueDateComponents = Calendar.current.dateComponents(timed ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day], from: due); if timed { r.addAlarm(EKAlarm(absoluteDate: due)) } }
         do { try store.save(r, commit: true); problem = nil; refresh(); return true } catch { problem = "Couldn’t save that. Try it in the Reminders app."; return false }
     }
 
-    /// "Call mom tomorrow at 5pm" becomes "Call mom", due tomorrow at 5.
-    static func read(_ typed: String, now: Date = Date()) -> (title: String, due: Date?) {
+    /// "Call mom tomorrow at 5pm" becomes "Call mom", due tomorrow at 5. "Pay rent friday" is due that day, at no set time.
+    static func read(_ typed: String, now: Date = Date()) -> (title: String, due: Date?, timed: Bool) {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let finder = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue),
-              let hit = finder.matches(in: text, range: NSRange(text.startIndex..., in: text)).last, let due = hit.date, due > now, let range = Range(hit.range, in: text) else { return (text, nil) }
+              let hit = finder.matches(in: text, range: NSRange(text.startIndex..., in: text)).last, let due = hit.date, let range = Range(hit.range, in: text) else { return (text, nil, false) }
+        // macOS says 12:00 when no time was typed, so noon has to be spelled out to count.
+        // shortcut: only knows English words for noon, add others if AirNotch gets translated.
+        let timed = due != Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: due) || text[range].range(of: #"noon|midday|\b12(:00| ?p)|at 12\b(?!/)"#, options: [.regularExpression, .caseInsensitive]) != nil
+        guard due > (timed ? now : Calendar.current.startOfDay(for: now)) else { return (text, nil, false) }
         var title = text.replacingCharacters(in: range, with: " ").split(separator: " ").joined(separator: " ")
         for word in [" at", " on", " by"] where title.lowercased().hasSuffix(word) { title = String(title.dropLast(word.count)) }
-        return title.isEmpty ? (text, nil) : (title, due)
+        return title.isEmpty ? (text, nil, false) : (title, due, timed)
     }
 
     static func joinLink(_ places: [String?]) -> URL? {
@@ -115,6 +121,7 @@ final class Today: ObservableObject {
     }
     private func schedule() {
         alarm?.invalidate()
+        guard on else { return }
         // Look again within the hour even if nothing is due, so meetings entering the 24-hour window are noticed.
         let next = Self.nextPeek(todos, meetings, after: Date()), wait = min(next?.at.timeIntervalSinceNow ?? 3600, 3600)
         let t = Timer(timeInterval: max(wait, 0.1), repeats: false) { [weak self] _ in

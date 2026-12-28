@@ -23,6 +23,7 @@ final class Clipboard: ObservableObject {
     private let board: NSPasteboard
     private var seen: Int
     private var timer: Timer?
+    private var last: String? // the app in front at the previous look
     static let limit = 50, mostBytes = 100_000_000 // about ten full-screen screenshots
 
     /// Marks that password managers and similar apps put on things nobody should keep.
@@ -42,11 +43,12 @@ final class Clipboard: ObservableObject {
     }
 
     func check(from app: String?) {
+        defer { last = app }
         guard board.changeCount != seen else { return }
         seen = board.changeCount
         guard !paused else { return }
         let types = Set((board.types ?? []).map(\.rawValue))
-        guard types.isDisjoint(with: Self.secret), !Self.secretApps.contains(app ?? "") else { return }
+        guard types.isDisjoint(with: Self.secret), Self.secretApps.isDisjoint(with: [app, last].compactMap { $0 }) else { return }
         if let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty { keep(.files(files)) }
         else if let text = board.string(forType: .string) { if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count < 500_000 { keep(.text(text)) } }
         else if let image = board.data(forType: .png) ?? board.data(forType: .tiff), image.count < 25_000_000 { keep(.image(image)) }

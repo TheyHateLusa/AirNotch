@@ -26,7 +26,7 @@ So far I've only tried it on my own Mac, which runs macOS 26 and doesn't have a 
 - **Music:** play, pause and skip in Spotify or Apple Music, with lyrics that follow along. Some songs light up word by word. For Apple Music songs, it uses the lyrics the Music app has already saved on your Mac. Everything else comes from [LRCLIB](https://lrclib.net), a free database, so some songs won't have any.
 - **Links:** keep your favorite websites, apps and folders one click away.
 - **Clipboard:** find something you copied earlier and copy it again.
-- **Reminders and calendar:** these are the same ones on your iPhone. Type "call mom tomorrow at 5pm" and it's added.
+- **Reminders and calendar:** these are the same ones on your iPhone. Type "call mom tomorrow at 5pm" and it's added. Leave out the time, like "pay rent friday", and it's due that day.
 - **Sound and Bluetooth:** switch speakers, connect your headphones, check their battery, or mute your mic in every app at once.
 - **System monitor:** see how hard your Mac is working, plus memory, storage, battery and network.
 - **Screen time:** see how long you spend in each app. It doesn't count anything until you start it.
@@ -73,6 +73,8 @@ Your Mac will ask your permission for some features, but only when you use them:
 | Control-Option-N | Open or close AirNotch |
 | Left, Right, or Command-1 to 9 | Change tabs |
 | Tab, then Space | Move through the buttons and press one (when you opened it with the shortcut) |
+| Up or Down, on the song bar | Skip ahead or back 10 seconds |
+| Space or Delete, on a shelf file | Open it, or take it off the shelf |
 | Escape | Close it |
 
 ## Build it yourself

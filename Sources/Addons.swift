@@ -7,16 +7,22 @@ final class Countdown: ObservableObject {
     @Published var left: TimeInterval?   // set while paused
     @Published var rang = false
     var onRing: () -> Void = {}
-    private var alarm: Timer?
+    private(set) var alarm: Timer?
+    init() { NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.setAlarm() } }
 
     var remaining: TimeInterval { ends.map { max(0, $0.timeIntervalSinceNow) } ?? left ?? TimeInterval(minutes * 60) }
     func set(_ m: Int) { reset(); minutes = max(1, min(m, 180)) }
     func startOrPause() {
         rang = false
         if ends != nil { left = remaining; ends = nil; alarm?.invalidate(); return }
-        let wait = remaining
-        ends = Date().addingTimeInterval(wait); left = nil
-        let timer = Timer(timeInterval: wait, repeats: false) { [weak self] _ in self?.ring() }
+        ends = Date().addingTimeInterval(remaining); left = nil
+        setAlarm()
+    }
+    /// Again on waking, because the alarm stands still while the Mac sleeps.
+    private func setAlarm() {
+        alarm?.invalidate()
+        guard ends != nil else { return }
+        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in self?.ring() }
         RunLoop.main.add(timer, forMode: .common)
         alarm = timer
     }

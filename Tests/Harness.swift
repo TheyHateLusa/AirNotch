@@ -70,6 +70,7 @@ import SwiftUI
         check("clipboard: newest first, no repeats", c.clips.map(\.words) == ["one", "two"])
         copy("hunter2", mark: "org.nspasteboard.ConcealedType"); copy("hunter3", from: "com.apple.Passwords"); copy("   \n")
         check("clipboard: skips passwords and blanks", c.clips.count == 2)
+        c.check(from: "com.apple.Passwords"); copy("hunter4", from: "com.apple.Safari"); check("clipboard: skips a password even when you switch apps right after copying", c.clips.count == 2)
         c.pin(c.clips[1]); for i in 0..<70 { copy("n\(i)") }
         check("clipboard: keeps to its limit, and keeps pins", c.clips.count == Clipboard.limit && c.clips.contains { $0.words == "two" })
         check("clipboard: pins come first, search ignores case", c.matching("").first?.words == "two" && c.matching("N69").count == 1)
@@ -126,6 +127,8 @@ import SwiftUI
         check("bluetooth: asks twice before dropping a mouse", g[2].steers && !g[0].steers)
         check("bluetooth: knows when it's off", Gadget.read(Data(#"{"SPBluetoothDataType":[{"controller_properties":{"controller_state":"attrib_off"}}]}"#.utf8)) == nil && Gadget.read(Data())?.isEmpty == true)
         let real = Devices(); real.readSpeakers(); check("sound: reads the real speakers without changing them", !real.speakers.isEmpty && real.speakers.contains { $0.id == real.speaker && !$0.name.isEmpty })
+        UserDefaults.standard.set(["not plugged in": 0.5], forKey: "micLevels"); real.restore() // no real microphone has that name, so none is touched
+        check("mic: one that's unplugged is remembered until it comes back", (UserDefaults.standard.dictionary(forKey: "micLevels") as? [String: Double]) == ["not plugged in": 0.5]); UserDefaults.standard.removeObject(forKey: "micLevels")
 
         let p = Process(), out = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler"); p.arguments = ["SPBluetoothDataType", "-json"]; p.standardOutput = out; try? p.run()
         let mine = Gadget.read(out.fileHandleForReading.readDataToEndOfFile()); check("bluetooth: this Mac's own list can be read (\(mine?.count ?? 0) devices)", mine == nil || mine!.allSatisfy { !$0.name.isEmpty && !$0.id.isEmpty })
@@ -141,6 +144,11 @@ import SwiftUI
         check("reminder: takes the date out of the words", mom.title == "Call mom" && mom.due.map { cal.component(.hour, from: $0) == 17 && cal.isDateInTomorrow($0) } == true)
         check("reminder: only a date still has a title", Today.read("tomorrow at 5pm").title == "tomorrow at 5pm")
         check("reminder: blank is refused", Today.read("   ").title.isEmpty)
+        let days = ["Pay rent friday", "Pay rent today", "Pay rent in 3 days"].map { Today.read($0) }
+        check("reminder: a day without a time lasts all day", days.allSatisfy { $0.title == "Pay rent" && $0.due != nil && !$0.timed })
+        check("reminder: noon still counts as a time", ["Eat friday at noon", "Eat friday 12pm", "Eat friday at 12", "Eat friday 12:00", "Eat friday at 5pm", "Eat tomorrow morning"].allSatisfy { Today.read($0).timed })
+        let quiet = Today(); quiet.remindersOK = false; quiet.calendarOK = false; quiet.start(); let ticking = quiet.alarm != nil; quiet.stop(); quiet.refresh()
+        check("reminders: no background work once the widget is gone", ticking && quiet.alarm == nil)
         check("join link: found in notes", Today.joinLink([nil, "Room 4", "Join: https://us02web.zoom.us/j/123?pwd=x thanks"])?.host == "us02web.zoom.us")
         check("join link: lookalikes refused", Today.joinLink(["https://zoom.us.evil.com/j/1", "https://notzoom.us/j/1", "http://zoom.us/j/1"]) == nil)
         let todos = [Todo(id: "a", title: "Later", due: now + 900, timed: true), Todo(id: "b", title: "Done", due: now + 60, timed: true, done: true), Todo(id: "c", title: "All day", due: now + 30, timed: false), Todo(id: "d", title: "Past", due: now - 30, timed: true)]
@@ -193,6 +201,8 @@ import SwiftUI
         // Timer
         timer.set(500); check("timer: capped", timer.minutes == 180); timer.set(5); timer.startOrPause(); timer.startOrPause()
         check("timer: pausing keeps the time left", timer.ends == nil && (timer.left ?? 0) > 298); timer.reset()
+        timer.startOrPause(); timer.ends = Date() + 60; NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        check("timer: catches up when the Mac wakes", timer.alarm?.isValid == true && (58...60).contains(timer.alarm!.fireDate.timeIntervalSinceNow)); timer.reset()
 
         // Dragging
         let drag = NSPasteboard(name: .init("notch.test.drag")); lastDrag = -1
@@ -323,7 +333,7 @@ import SwiftUI
     }
 
     /// Walks through the controls with the Tab key, for people who don't use a mouse.
-    func tabbing() async {
+    func tabbing(_ save: (String) async -> Void) async {
         func press(_ c: String, _ code: UInt16) async {
             panel.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code)!)
             await wait(0.02)
@@ -337,11 +347,21 @@ import SwiftUI
         notch.keys = true
         for tab in Tab.allCases { notch.tab = tab; await wait(0.4); let n = await stops().count; check("keyboard: Tab reaches the buttons in \(tab.label) (\(n))", n >= Tab.allCases.count + 1) }
         notch.tab = .timer; await wait(0.4); panel.makeFirstResponder(nil); await press("\t", 48); await press("\t", 48); await press(" ", 49); await wait(0.2)
-        check("keyboard: Space presses the button", notch.tab != .timer); notch.keys = false; panel.makeFirstResponder(nil)
+        check("keyboard: Space presses the button", notch.tab != .timer)
+        func reach(_ c: String, _ code: UInt16, _ done: () -> Bool) async -> Bool {
+            panel.makeFirstResponder(nil)
+            for _ in 0..<26 { await press("\t", 48); await press(c, code); if done() { return true } }
+            return false
+        }
+        notch.tab = .music; await wait(0.4); let at = music.position(), seeks = music.seeks
+        check("keyboard: Up skips ahead on the song bar", await reach("\u{F700}", 126) { music.seeks > seeks } && music.position() - at > 9000); await save("keys-song")
+        notch.tab = .shelf; shelf.add(URL(fileURLWithPath: "/Applications")); await wait(0.4)
+        check("keyboard: Delete takes a file off the shelf", await reach("\u{7F}", 51) { shelf.files.isEmpty }); notch.keys = false; panel.makeFirstResponder(nil)
     }
 
     func widgets(_ save: (String) async -> Void) async {
-        await tabbing()
+        await tabbing(save)
+        notch.tab = .music; let before = music.seeks; await press("Song position"); needsKeys("clicking the song bar jumps", music.seeks == before + 1)
         // The newer widgets
         await press("Sound and Bluetooth"); await save("devices")
         await press("Studio Buds"); check("clicking a speaker switches to it", devices.speaker == 2)

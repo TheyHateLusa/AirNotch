@@ -1,4 +1,3 @@
-import ServiceManagement
 import SwiftUI
 
 // MARK: Music
@@ -67,10 +66,14 @@ struct Scrubber: View {
                     .gesture(DragGesture(minimumDistance: 0).onChanged { drag = min(max($0.location.x / g.size.width, 0), 1) }
                         .onEnded { _ in if let drag { music.seek(drag * duration) }; drag = nil })
                 }.frame(height: 10).onHover { over = $0 }.animation(.easeOut(duration: 0.15), value: over)
-                HStack { Text(clock(part * duration)); Spacer(); Text(clock(duration)) }.font(.system(size: 10, weight: .medium).monospacedDigit()).opacity(0.7)
+                    .accessibilityElement().accessibilityLabel("Song position").accessibilityValue("\(clock(part * duration)) of \(clock(duration))")
+                    .accessibilityAdjustableAction { skip($0 == .increment ? 10 : -10) }
+                    .modifier(Keys(keys: [.upArrow, .downArrow], radius: 5) { skip($0 == .upArrow ? 10 : -10) }) // left and right change tabs
+                HStack { Text(clock(part * duration)); Spacer(); Text(clock(duration)) }.font(.system(size: 10, weight: .medium).monospacedDigit()).opacity(0.7).accessibilityHidden(true)
             }
         }
     }
+    func skip(_ seconds: Double) { music.seek(min(max(music.position() + seconds * 1000, 0), duration)) }
 }
 func clock(_ ms: Double) -> String { let s = Int(max(0, ms) / 1000); return String(format: "%d:%02d", s / 60, s % 60) }
 
@@ -128,10 +131,13 @@ struct FileItem: View {
             Text(url.lastPathComponent).font(.system(size: 11)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
         }
         .frame(width: 78).contentShape(Rectangle()).help(url.lastPathComponent)
+        .accessibilityElement(children: .ignore).accessibilityLabel(url.lastPathComponent).accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, open).accessibilityAction(named: "Take off shelf", remove)
+        .modifier(Keys(keys: [.space, .return, "\u{7F}"], radius: 9) { $0 == "\u{7F}" ? remove() : open() }) // what the Delete key sends; .delete is a different code
         .onDrag { NSItemProvider(object: url as NSURL) }
-        .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
-        .overlay(alignment: .topTrailing) {
-            if over { RemoveButton(label: "Take off shelf") { shelf.files.removeAll { $0 == url } } }
-        }.onHover { over = $0 }
+        .onTapGesture(count: 2, perform: open)
+        .overlay(alignment: .topTrailing) { if over { RemoveButton(label: "Take off shelf", run: remove) } }.onHover { over = $0 }
     }
+    func open() { NSWorkspace.shared.open(url) }
+    func remove() { shelf.files.removeAll { $0 == url } }
 }
