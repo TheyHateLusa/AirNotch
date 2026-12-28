@@ -88,12 +88,12 @@ struct ClipboardView: View {
     @State private var search = ""
     var body: some View {
         if clipboard.clips.isEmpty {
-            Message(title: "Nothing copied yet", detail: "Things you copy show up here so you can copy them again. Passwords are skipped, and it all clears when you quit Notch.")
+            Message(title: "Nothing copied yet", detail: "Things you copy show up here so you can copy them again. Passwords are skipped, and it all clears when you quit AirNotch.")
         } else {
             VStack(spacing: 8) {
                 HStack(spacing: 10) {
                     TextField("Search", text: $search, prompt: Text("Search what you copied").foregroundStyle(.white.opacity(0.75))).textFieldStyle(.plain).font(.system(size: 13))
-                        .padding(.horizontal, 11).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
+                        .padding(.horizontal, 11).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.14)))
                     Button("Clear") { clipboard.clear() }.buttonStyle(Pill(solid: false)).help("Removes everything except pinned items")
                 }
                 let found = clipboard.matching(search)

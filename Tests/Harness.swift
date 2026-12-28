@@ -117,6 +117,7 @@ import SwiftUI
         music.demo(Track(id: "demo", title: "Paper Lanterns", artist: "Test Band", album: "Demo", duration: 200_000, art: ""), art, Lyrics(kind: "synced", lines: lines), at: 9000)
         await wait(1.4); await save("rich")
         await wait(1); let rich = await cpu(3); await save("rich-next")
+        if CommandLine.arguments.contains("--look") { music.playing = true; await look(folder); exit(0) }
         if CommandLine.arguments.contains("--power") {
             func measure(_ what: String) async { music.jumpDemo(12000); await wait(0.8); print(what, String(format: "%.0f%%", await cpu(3))) }
             await measure("rich"); await measure("rich again")
@@ -158,6 +159,27 @@ import SwiftUI
         await press("File shelf"); await save("shelf-empty"); shelf.add(URL(fileURLWithPath: "/System/Applications/Calculator.app")); await wait(0.3); await save("shelf")
         await press("Clear shelf"); check("shelf clears", shelf.files.isEmpty)
 
+        // Things that used to sit under or over something else
+        for look in [Background.glass, .cover] {
+            notch.background = look; notch.big = false; notch.tab = .music; music.jumpDemo(17000); await wait(0.9)
+            let seeks = music.seeks, size = notch.size; var opened = false
+            let token = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in opened = true; (n.object as? NSMenu)?.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0.05, inModes: [.eventTracking, .common]) }
+            await press("Options"); await wait(0.2); NotificationCenter.default.removeObserver(token)
+            check("\(look): the ••• button opens its menu", opened)
+            await click(NSPoint(x: panel.frame.width / 2 + size.width / 2 - 150, y: panel.frame.height - inset - 22))
+            check("\(look): clicks along the top never jump the song", music.seeks == seeks)
+            await click(NSPoint(x: panel.frame.width / 2 + size.width / 2 - 200, y: panel.frame.height - inset - 105))
+            check("\(look): clicking a lyric still jumps to it", music.seeks == seeks + 1)
+        }
+        notch.background = .glass
+        for big in [false, true] {
+            notch.big = big; await wait(0.5); showSettings(); await wait(0.6)
+            let low = panel.frame.maxY - notch.size.height - inset, screen = panel.screen!.visibleFrame
+            check("Customize is in front and fully on screen, big: \(big)", settings.isVisible && settings.level > panel.level && screen.contains(settings.frame) && (big || settings.frame.maxY <= low))
+            settings.orderOut(nil)
+        }
+        notch.big = false
+
         // Showing, hiding and the keyboard
         notch.tab = .timer; notch.shows(.timer).wrappedValue = false; await wait(0.3)
         check("hiding the open tab moves to another", notch.tab != .timer && !notch.tabs.contains(.timer)); notch.shows(.timer).wrappedValue = true
@@ -181,6 +203,30 @@ import SwiftUI
         settings.orderOut(nil)
     }
 
+    /// Pictures of the real glass, which only the window server can draw. macOS lets an app photograph its own windows, so this shows a
+    /// made-up desktop behind the notch and never the actual screen.
+    func look(_ folder: String) async {
+        typealias Shot = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray") else { return print("no way to take pictures") }
+        let shoot = unsafeBitCast(f, to: Shot.self), box = panel.frame
+        let desk = NSWindow(contentRect: box, styleMask: .borderless, backing: .buffered, defer: false); desk.level = NSWindow.Level(panel.level.rawValue - 1); desk.isReleasedWhenClosed = false
+        let now = Date(); today.meetings = [Meeting(id: "m", title: "Band practice", start: now + 2400, end: now + 6000, join: URL(string: "https://zoom.us/j/1"))]
+        today.todos = [Todo(id: "1", title: "Send the invoice", due: now - 7200, timed: true), Todo(id: "2", title: "Call mom", due: now + 86400, timed: true)]
+        for (name, view) in [("wave", AnyView(CoverBackdrop(colors: [.blue, .teal, .cyan, .mint, .blue, .teal, .indigo, .blue, .cyan], moving: false).brightness(0.1))),
+                             ("page", AnyView(Text(String(repeating: "A white page full of ordinary black words to read. ", count: 90)).foregroundStyle(.black).padding().frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)))] {
+            desk.contentView = NSHostingView(rootView: view); desk.setFrame(box, display: true); desk.orderFrontRegardless(); panel.orderFrontRegardless()
+            for tab in [Tab.music, .today, .timer, .shelf] {
+                notch.clearGlass = tab == .shelf // the last one is the brighter glass, with music
+
+                today.remindersOK = tab == .today; today.calendarOK = tab == .today
+                notch.tab = tab == .shelf ? .music : tab; music.jumpDemo(12800); await wait(1)
+                var ids: [UnsafeRawPointer?] = [panel, desk].map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+                let list = CFArrayCreate(nil, &ids, 2, nil)!
+                if let image = shoot(.null, list, 0)?.takeRetainedValue() { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("look-\(name)-\(tab.rawValue).png")); print(name, tab, image.width, image.height) } else { print("no picture") }
+            }
+        }
+    }
+
     // MARK: Helpers
 
     func check(_ what: String, _ ok: Bool) { checks += 1; print(ok ? "ok" : "FAILED:", what, String(format: "(%.1fs)", ProcessInfo.processInfo.systemUptime - began)); if !ok { failures += 1 } }
@@ -202,6 +248,9 @@ import SwiftUI
         look(panel.contentView!, 0)
         guard let r = found.last(where: { $0.width > 0 }) else { check("found “\(label)” on screen", false); return }
         let p = panel.convertPoint(fromScreen: NSPoint(x: r.midX, y: r.midY))
+        await click(p)
+    }
+    func click(_ p: NSPoint) async {
         func event(_ type: NSEvent.EventType) -> NSEvent { NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)! }
         NSApp.postEvent(event(.leftMouseUp), atStart: false) // text fields wait for this inside the mouse-down
         panel.sendEvent(event(.leftMouseDown))

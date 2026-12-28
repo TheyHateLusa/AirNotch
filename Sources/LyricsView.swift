@@ -59,15 +59,20 @@ struct SyncedLyrics: View {
             ZStack(alignment: .topLeading) {
                 ForEach(lines.indices, id: \.self) { i in
                     LineView(line: lines[i], on: i == current, distance: browse != 0 ? 0 : min(abs(i - at), 7), size: notch.textSize, rich: notch.richOn, glow: notch.richOn ? notch.glow : 0, blur: rich && notch.blurOn, awake: notch.open)
-                        .contentShape(Rectangle()).onTapGesture { browse = 0; music.seek(lines[i].start) }
-                        .accessibilityAddTraits(.isButton).accessibilityHidden(lines[i].gap == true)
+                        .accessibilityAddTraits(.isButton).accessibilityAction { jump(i) }.accessibilityHidden(lines[i].gap == true)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[i] = $0 }
                         .offset(y: tops[i] - tops[at] + g.size.height * 0.17 - browse)
                         // Each line sets off a beat after the one above it.
                         .animation(rich ? .spring(response: 0.6, dampingFraction: 0.84).delay(Double(max(0, min(i - at, 7))) * 0.045) : calm ? nil : .easeOut(duration: 0.25), value: current)
                 }
             }
-            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading).padding(.horizontal, 12)
+            .allowsHitTesting(false) // lines scrolled out of sight would still catch clicks meant for the buttons above
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+            .contentShape(Rectangle()).onTapGesture { p in
+                let y = p.y - (g.size.height * 0.17 - browse - tops[at])
+                if let i = lines.indices.last(where: { tops[$0] <= y }), y < tops[lines.count] { jump(i) }
+            }
+            .padding(.horizontal, 12)
             .background(WheelWatcher { dy in
                 browsingUntil = Date().addingTimeInterval(3)
                 browse = min(max(browse - dy, -tops[at]), tops[lines.count] - tops[at] - 30)
@@ -83,6 +88,7 @@ struct SyncedLyrics: View {
             if current == -1 { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { current = index } } else { current = index }
         }
     }
+    func jump(_ i: Int) { browse = 0; music.seek(lines[i].start) }
     static func index(_ lines: [Line], _ ms: Double) -> Int { lines.lastIndex { $0.start <= ms } ?? -1 }
 }
 

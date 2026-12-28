@@ -28,6 +28,7 @@ final class Notch: ObservableObject {
     @AppStorage("glow") var glow = 1.0 { willSet { objectWillChange.send() } }
     @AppStorage("blurOn") var blurOn = true { willSet { objectWillChange.send() } }
     @AppStorage("background") var background = Background.glass { willSet { objectWillChange.send() } }
+    @AppStorage("clearGlass") var clearGlass = false { willSet { objectWillChange.send() } }
     @AppStorage("color") var color = "0.16,0.2,0.42" { willSet { objectWillChange.send() } }
     @AppStorage("width") var width = 620.0 { willSet { objectWillChange.send() } }
     @AppStorage("firstTab") var firstTab = "last" { willSet { objectWillChange.send() } }
@@ -69,6 +70,10 @@ final class Notch: ObservableObject {
     static let maxHeight: CGFloat = 480, maxWidth: CGFloat = 900
     var size: CGSize {
         if peek != nil { return CGSize(width: 360, height: 66) }
+        let s = tabSize
+        return background == .glass ? CGSize(width: s.width, height: s.height + 18) : s // room for the gaps between tiles
+    }
+    private var tabSize: CGSize {
         switch tab {
         case .music: return !lyricsOn ? CGSize(width: 372, height: 236) : big ? CGSize(width: 860, height: 440) : CGSize(width: width, height: 236)
         case .links: return CGSize(width: 480, height: 206)
@@ -109,16 +114,25 @@ struct RootView: View {
 
     var body: some View {
         let size = notch.size
+        Group { if notch.background == .glass { floating(size) } else { solid(size) } }
+        .onDrop(of: [.fileURL, .url], isTargeted: nil, perform: drop)
+        .animation(calm ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.8), value: notch.open)
+        .animation(calm ? nil : .spring(response: 0.36, dampingFraction: 0.85), value: size)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(.white).environment(\.colorScheme, .dark)
+    }
+
+    /// One black shape growing out of the screen edge.
+    func solid(_ size: CGSize) -> some View {
         ZStack(alignment: .top) {
-            if notch.background == .glass { GlassBackdrop(); if inset > 0 { Color.black.frame(height: inset) } } else { Color.black }
+            Color.black
             if notch.background == .color { notch.ownColor }
-            if notch.background == .cover || notch.background == .glass, notch.tab == .music, notch.peek == nil, notch.onScreen, music.track != nil {
+            if notch.background == .cover, notch.tab == .music, notch.peek == nil, notch.onScreen, music.track != nil {
                 CoverBackdrop(colors: music.colors, moving: notch.open && notch.richOn && !calm && music.playing)
-                    .opacity(notch.background == .glass ? 0.6 : 1)
             }
             Group {
                 if !notch.onScreen { Color.clear } else if let peek = notch.peek { peekView(peek) } else {
-                    VStack(spacing: 10) { header; content.frame(maxWidth: .infinity, maxHeight: .infinity).id(notch.tab).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
+                    VStack(spacing: 10) { HStack(spacing: 2) { tabs; Spacer(); extras }; content.frame(maxWidth: .infinity, maxHeight: .infinity).id(notch.tab).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
                         .padding(.horizontal, 28).padding(.top, 9).padding(.bottom, 18)
                 }
             }
@@ -128,11 +142,24 @@ struct RootView: View {
         }
         .frame(width: notch.open ? size.width : 170, height: notch.open ? size.height + inset : 0.5, alignment: .top)
         .clipShape(NotchShape())
-        .onDrop(of: [.fileURL, .url], isTargeted: nil, perform: drop)
-        .animation(calm ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.8), value: notch.open)
-        .animation(calm ? nil : .spring(response: 0.36, dampingFraction: 0.85), value: size)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(.white).environment(\.colorScheme, .dark)
+    }
+
+    /// Separate pieces of glass, like Control Center.
+    func floating(_ size: CGSize) -> some View {
+        VStack(spacing: 8) {
+            if !notch.onScreen { Color.clear } else if let peek = notch.peek { peekView(peek).modifier(Tile(radius: 29, pad: 0)) } else {
+                HStack(spacing: 8) {
+                    if notch.tabs.count > 1 { HStack(spacing: 2) { tabs }.modifier(Tile(radius: 17, pad: 5, fills: false)) }
+                    Spacer()
+                    HStack(spacing: 2) { extras }.modifier(Tile(radius: 17, pad: 5, fills: false))
+                }.fixedSize(horizontal: false, vertical: true)
+                Group { if notch.tab == .music { content } else { content.modifier(Tile()) } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).id(notch.tab).transition(.asymmetric(insertion: .opacity, removal: .identity))
+            }
+        }
+        .padding(.top, inset + 8).padding(.horizontal, 10)
+        .frame(width: size.width, height: size.height + inset)
+        .scaleEffect(notch.open || calm ? 1 : 0.92, anchor: .top).offset(y: notch.open || calm ? 0 : -24).opacity(notch.open ? 1 : 0)
     }
 
     @ViewBuilder var content: some View {
@@ -160,34 +187,33 @@ struct RootView: View {
         }.buttonStyle(Press())
     }
 
-    var header: some View {
-        HStack(spacing: 2) {
-            if notch.tabs.count > 1 {
-                ForEach(notch.tabs, id: \.self) { tab in
-                    Button { notch.tab = tab } label: { Image(systemName: tab.icon).font(.system(size: 12, weight: .semibold)).frame(width: 32, height: 24).opacity(notch.tab == tab ? 1 : 0.6)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(notch.tab == tab ? 0.16 : 0))) }
-                        .help(tab.label).accessibilityLabel(tab.label).accessibilityAddTraits(notch.tab == tab ? .isSelected : [])
-                        .contextMenu { Button("Hide \(tab.label)") { notch.shows(tab).wrappedValue = false } }
-                }
+    @ViewBuilder var tabs: some View {
+        if notch.tabs.count > 1 {
+            ForEach(notch.tabs, id: \.self) { tab in
+                Button { notch.tab = tab } label: { Image(systemName: tab.icon).font(.system(size: 12, weight: .semibold)).frame(width: 32, height: 24).opacity(notch.tab == tab ? 1 : 0.7)
+                    .background(RoundedRectangle(cornerRadius: notch.background == .glass ? 12 : 7).fill(.white.opacity(notch.tab == tab ? 0.2 : 0))) }
+                    .buttonStyle(Press()).help(tab.label).accessibilityLabel(tab.label).accessibilityAddTraits(notch.tab == tab ? .isSelected : [])
+                    .contextMenu { Button("Hide \(tab.label)") { notch.shows(tab).wrappedValue = false } }
             }
-            Spacer()
-            if notch.awake != nil {
-                Button { notch.keepAwake(false) } label: { Image(systemName: "cup.and.saucer.fill").font(.system(size: 12)).frame(width: 28, height: 24) }
-                    .help("Keeping your Mac awake. Click to stop.").accessibilityLabel("Stop keeping awake")
-            }
-            Menu {
-                Section("Show") {
-                    ForEach(Tab.allCases, id: \.self) { Toggle($0.label, isOn: notch.shows($0)) }
-                    Toggle("Lyrics", isOn: $notch.lyricsOn)
-                }
-                Toggle("Keep Mac awake", isOn: Binding(get: { notch.awake != nil }, set: notch.keepAwake))
-                Divider()
-                Button("Customize…") { notch.openSettings() }
-                Button("Quit Notch") { NSApp.terminate(nil) }
-            } label: { Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).frame(width: 28, height: 24).contentShape(Rectangle()) }
-                .menuStyle(.button).menuIndicator(.hidden).fixedSize().opacity(0.8).accessibilityLabel("Options")
         }
-        .buttonStyle(Press())
+    }
+
+    @ViewBuilder var extras: some View {
+        if notch.awake != nil {
+            Button { notch.keepAwake(false) } label: { Image(systemName: "cup.and.saucer.fill").font(.system(size: 12)).frame(width: 28, height: 24) }
+                .buttonStyle(Press()).help("Keeping your Mac awake. Click to stop.").accessibilityLabel("Stop keeping awake")
+        }
+        Menu {
+            Section("Show") {
+                ForEach(Tab.allCases, id: \.self) { Toggle($0.label, isOn: notch.shows($0)) }
+                Toggle("Lyrics", isOn: $notch.lyricsOn)
+            }
+            Toggle("Keep Mac awake", isOn: Binding(get: { notch.awake != nil }, set: notch.keepAwake))
+            Divider()
+            Button("Customize…") { notch.openSettings() }
+            Button("Quit AirNotch") { NSApp.terminate(nil) }
+        } label: { Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold)).frame(width: 28, height: 24).contentShape(Rectangle()) }
+            .menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden).fixedSize().accessibilityLabel("Options")
     }
 
     /// Files go to the shelf unless the links tab is showing; web addresses always become links.
@@ -206,12 +232,22 @@ struct RootView: View {
     }
 }
 
-/// Apple's own Liquid Glass where the Mac has it (macOS 26), frosted glass before that.
-/// Both are darkened so white text stays readable over a white window.
-struct GlassBackdrop: View {
-    var body: some View {
-        if #available(macOS 26, *) { Color.black.opacity(0.6).background(Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: NotchShape())) }
-        else { Color.black.opacity(0.6).background(.ultraThinMaterial) }
+/// A piece of glass in the glass look, nothing in the others.
+/// Apple's own Liquid Glass where the Mac has it (macOS 26), frosted before that.
+struct Tile: ViewModifier {
+    @EnvironmentObject var notch: Notch
+    var radius: CGFloat = 24, pad: CGFloat = 14, fills = true
+    func body(content: Content) -> some View {
+        if notch.background == .glass {
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            let padded = content.padding(pad).frame(maxWidth: fills ? .infinity : nil, maxHeight: .infinity)
+            Group {
+                if #available(macOS 26, *) {
+                    // Regular glass darkens itself over a white window, so white words stay readable. Clear glass doesn't.
+                    if notch.clearGlass { padded.background(shape.fill(.black.opacity(0.12))).glassEffect(.clear, in: shape) } else { padded.glassEffect(.regular, in: shape) }
+                } else { padded.background(.ultraThinMaterial, in: shape) }
+            }.overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.12), .white.opacity(0.32)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1).allowsHitTesting(false))
+        } else { content }
     }
 }
 
@@ -231,7 +267,7 @@ struct Pill: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 12).padding(.vertical, 7)
             .foregroundStyle(solid ? .black : .white)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(solid ? (over ? 0.85 : 1) : (over ? 0.24 : 0.14)))).opacity(configuration.isPressed ? 0.6 : 1).onHover { over = $0 }
+            .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(solid ? (over ? 0.85 : 1) : (over ? 0.24 : 0.14)))).opacity(configuration.isPressed ? 0.6 : 1).onHover { over = $0 }
     }
 }
 
@@ -242,8 +278,8 @@ struct AddField: View {
     @State private var refused = false
     var body: some View {
         TextField(hint, text: $typed, prompt: Text(hint).foregroundStyle(.white.opacity(0.75))).textFieldStyle(.plain).font(.system(size: 13)).onSubmit(submit)
-            .padding(.horizontal, 11).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.red, lineWidth: refused ? 1.5 : 0)).onChange(of: typed) { refused = false }
+            .padding(.horizontal, 11).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.red, lineWidth: refused ? 1.5 : 0)).onChange(of: typed) { refused = false }
         Button("Add", action: submit).buttonStyle(Pill())
     }
     func submit() { if add(typed) { typed = "" } else { refused = true; NSSound.beep() } }

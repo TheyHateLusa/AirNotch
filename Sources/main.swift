@@ -5,13 +5,18 @@ final class Host<V: View>: NSHostingView<V> { override func acceptsFirstMouse(fo
 
 final class NotchPanel: NSPanel { override var canBecomeKey: Bool { true } } // borderless panels refuse typing otherwise
 
+extension NSWindow.Level {
+    static let notch = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+    static let aboveNotch = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 4) // or the notch hides it
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let notch = Notch(), music = Music(), timer = Countdown(), shelf = Shelf(), links = Links(), today = Today()
     var clipboard = Clipboard()
     let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: Notch.maxWidth, height: Notch.maxHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     lazy var settings: NSWindow = {
         let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environmentObject(notch)))
-        window.title = "Customize Notch"; window.styleMask = [.titled, .closable]; window.isReleasedWhenClosed = false
+        window.title = "Customize AirNotch"; window.level = .aboveNotch; window.setContentSize(CGSize(width: 440, height: 460)); window.styleMask = [.titled, .closable]; window.isReleasedWhenClosed = false
         return window
     }()
     lazy var hotkey = Hotkey { [weak self] in self?.pressedHotkey() }
@@ -26,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setUpPanel() {
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        panel.level = .notch
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
         panel.hidesOnDeactivate = false; panel.becomesKeyOnlyIfNeeded = true; panel.isReleasedWhenClosed = false
@@ -74,7 +79,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { show(for: 4); return false }
 
     func showSettings() {
-        if !settings.isVisible, let s = screen { settings.setFrameTopLeftPoint(CGPoint(x: s.frame.midX - 220, y: s.frame.maxY - 330 - inset)) }
+        if !settings.isVisible, let s = screen {
+            // Just under the notch if there's room, otherwise as low as it goes. Either way it stays in front.
+            settings.layoutIfNeeded()
+            let f = settings.frame, under = s.frame.maxY - notch.size.height - inset - 14
+            settings.setFrameTopLeftPoint(CGPoint(x: s.frame.midX - f.width / 2, y: max(under, s.visibleFrame.minY + f.height)))
+            NSColorPanel.shared.level = .aboveNotch
+        }
         show(); NSApp.activate(ignoringOtherApps: true); settings.makeKeyAndOrderFront(nil)
     }
 

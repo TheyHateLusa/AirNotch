@@ -45,10 +45,11 @@ struct SettingsView: View {
                     Text("Black").tag(Background.black)
                     Text("My color").tag(Background.color)
                 }
+                if notch.background == .glass { Toggle(isOn: $notch.clearGlass) { Text("Extra clear"); Text("Brightest over a wallpaper. Words are harder to read over white windows.") } }
                 if notch.background == .color { ColorPicker("Color", selection: $notch.ownColor, supportsOpacity: false) }
                 Slider(value: $notch.width, in: 520...780) { Text("Music width") }
             }
         }
-        .formStyle(.grouped).frame(width: 440, height: 520)
+        .formStyle(.grouped).frame(width: 440, height: 460)
     }
 }

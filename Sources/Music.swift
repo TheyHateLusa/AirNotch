@@ -95,11 +95,20 @@ final class Music: ObservableObject {
     func toggle() { clock = (position(), Date()); playing.toggle(); command("playpause") }
     func next() { command("next track") }
     func back() { command("previous track") }
+    #if TESTS
+    var seeks = 0
+    #endif
     func seek(_ ms: Double) {
+        #if TESTS
+        seeks += 1
+        #endif
         clock = (ms, Date())
         command("set player position to \(String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), ms / 1000))")
     }
     private func command(_ body: String) {
+        #if TESTS
+        return // tests must never reach the real Spotify
+        #endif
         ignoreUntil = Date().addingTimeInterval(0.4)
         script(body)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refresh() }

@@ -8,16 +8,16 @@ struct MusicView: View {
     @EnvironmentObject var music: Music
     var body: some View {
         if music.denied {
-            Message(title: "Spotify is off limits", detail: "Allow Notch to control Spotify in System Settings, under Privacy & Security, Automation.", action: "Open Settings") {
+            Message(title: "Spotify is off limits", detail: "Allow AirNotch to control Spotify in System Settings, under Privacy & Security, Automation.", action: "Open Settings") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-            }
+            }.modifier(Tile())
         } else if let track = music.track {
-            HStack(alignment: .top, spacing: 24) {
-                player(track).frame(width: notch.lyricsOn ? 196 : nil)
-                if notch.lyricsOn { LyricsPane() }
+            HStack(alignment: .top, spacing: notch.background == .glass ? 8 : 24) {
+                player(track).frame(width: notch.lyricsOn ? 196 : nil).modifier(Tile(fills: !notch.lyricsOn))
+                if notch.lyricsOn { LyricsPane().modifier(Tile()) }
             }
         } else {
-            Message(title: "It’s quiet in here", detail: "Play something in Spotify.", action: "Open Spotify", run: music.openSpotify)
+            Message(title: "It’s quiet in here", detail: "Play something in Spotify.", action: "Open Spotify", run: music.openSpotify).modifier(Tile())
         }
     }
 

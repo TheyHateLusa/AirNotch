@@ -63,6 +63,7 @@ struct LinksView: View {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true; picker.allowsMultipleSelection = true; picker.prompt = "Add"
         picker.directoryURL = URL(fileURLWithPath: "/Applications")
+        picker.level = .aboveNotch
         NSApp.activate(ignoringOtherApps: true)
         picker.begin { if $0 == .OK { picker.urls.forEach(links.add) } }
     }
