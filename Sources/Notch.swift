@@ -53,8 +53,7 @@ final class Notch: ObservableObject {
 
     var ownColor: Color {
         get { let c = color.split(separator: ",").compactMap { Double($0) }; return c.count == 3 ? Color(.sRGB, red: c[0], green: c[1], blue: c[2]) : .black }
-        set { if let p = NSColor(newValue).usingColorSpace(.sRGB), // capped, so white text stays readable
-                 let c = NSColor(hue: p.hueComponent, saturation: p.saturationComponent, brightness: min(p.brightnessComponent, 0.42), alpha: 1).usingColorSpace(.sRGB) { color = "\(c.redComponent),\(c.greenComponent),\(c.blueComponent)" } }
+        set { let c = NSColor(newValue).darkEnough; color = "\(c.redComponent),\(c.greenComponent),\(c.blueComponent)" }
     }
     func nudge(_ id: String?) -> Double { id.flatMap { nudges[$0] } ?? 0 }
     func nudge(_ id: String?, by ms: Double) { if let id { let n = nudge(id) + ms; nudges[id] = n == 0 ? nil : n } }
@@ -211,8 +210,8 @@ struct RootView: View {
 /// Both are darkened so white text stays readable over a white window.
 struct GlassBackdrop: View {
     var body: some View {
-        if #available(macOS 26, *) { Color.black.opacity(0.5).background(Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: NotchShape())) }
-        else { Color.black.opacity(0.5).background(.ultraThinMaterial) }
+        if #available(macOS 26, *) { Color.black.opacity(0.6).background(Color.clear.glassEffect(.regular.tint(.black.opacity(0.45)), in: NotchShape())) }
+        else { Color.black.opacity(0.6).background(.ultraThinMaterial) }
     }
 }
 
@@ -242,7 +241,7 @@ struct AddField: View {
     @State private var typed = ""
     @State private var refused = false
     var body: some View {
-        TextField(hint, text: $typed, prompt: Text(hint).foregroundStyle(.white.opacity(0.6))).textFieldStyle(.plain).font(.system(size: 13)).onSubmit(submit)
+        TextField(hint, text: $typed, prompt: Text(hint).foregroundStyle(.white.opacity(0.75))).textFieldStyle(.plain).font(.system(size: 13)).onSubmit(submit)
             .padding(.horizontal, 11).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.red, lineWidth: refused ? 1.5 : 0)).onChange(of: typed) { refused = false }
         Button("Add", action: submit).buttonStyle(Pill())

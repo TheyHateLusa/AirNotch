@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var hotkey = Hotkey { [weak self] in self?.pressedHotkey() }
     var opening: DispatchWorkItem?, closing: DispatchWorkItem?
     var menuOpen = false, holdUntil = Date.distantPast, monitors: [Any] = [], inset: CGFloat = 0
+    var leaving: DispatchWorkItem? // when a drop-down that opened by itself should go
     var staying = false // opened from the keyboard, so the mouse being elsewhere doesn't close it
 
     func root(_ inset: CGFloat) -> some View {
@@ -147,8 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Drops down, stays for a while, then leaves unless the mouse is on it.
     func show(for seconds: Double) {
+        leaving?.cancel()
         holdUntil = Date().addingTimeInterval(seconds); show()
-        _ = later(seconds + 0.1) { $0.mouse(nil) }
+        leaving = later(seconds + 0.1) { $0.mouse(nil) }
     }
 
     func show() {
@@ -164,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func hide() {
-        closing?.cancel(); closing = nil; staying = false; holdUntil = .distantPast
+        closing?.cancel(); closing = nil; leaving?.cancel(); leaving = nil; staying = false; holdUntil = .distantPast
         guard notch.open else { return }
         notch.open = false
         lastDrag = NSPasteboard(name: .drag).changeCount

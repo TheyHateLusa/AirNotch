@@ -69,9 +69,15 @@ import SwiftUI
         let song = UUID().uuidString; notch.nudge(song, by: 200); notch.nudge(song, by: -100); notch.delay = 150
         check("lyrics: nudge and headphone delay combine", notch.nudge(song) == 100 && notch.lead(song) == -50 && notch.lead("other") == -150)
         notch.delay = 0
-        let red = NSImage(size: .init(width: 90, height: 90), flipped: false) { NSColor.white.setFill(); $0.fill(); return true }
-        check("cover colours: a white cover still allows white text", Music.colors(red).allSatisfy { NSColor($0).usingColorSpace(.sRGB)!.brightnessComponent < 0.45 } && Music.colors(red).count == 9)
-        notch.ownColor = .yellow; check("own colour: capped for white text", NSColor(notch.ownColor).usingColorSpace(.sRGB)!.brightnessComponent < 0.45)
+        let white = NSImage(size: .init(width: 90, height: 90), flipped: false) { NSColor.white.setFill(); $0.fill(); return true }
+        // White text at some opacity on the brightest background allowed. Small text needs 4.5, large text 3.
+        func contrast(_ alpha: Double, on b: NSColor, field: Double = 0) -> Double {
+            func mix(_ c: NSColor, _ a: Double) -> NSColor { NSColor(srgbRed: c.redComponent + (1 - c.redComponent) * a, green: c.greenComponent + (1 - c.greenComponent) * a, blue: c.blueComponent + (1 - c.blueComponent) * a, alpha: 1) }
+            let back = mix(b, field); return (mix(back, alpha).luminance + 0.05) / (back.luminance + 0.05)
+        }
+        let cover = Music.colors(white).map { NSColor($0).usingColorSpace(.sRGB)! }
+        notch.ownColor = .yellow; let own = NSColor(notch.ownColor).usingColorSpace(.sRGB)!
+        check("text is readable on a white cover and a yellow background", cover.count == 9 && (cover + [own]).allSatisfy { contrast(0.7, on: $0) >= 4.5 && contrast(0.75, on: $0, field: 0.14) >= 4.5 && contrast(0.42, on: $0) >= 3 })
 
         // Timer
         timer.set(500); check("timer: capped", timer.minutes == 180); timer.set(5); timer.startOrPause(); timer.startOrPause()
@@ -89,7 +95,8 @@ import SwiftUI
     func screens(_ folder: String) async {
         clipboard = Clipboard(NSPasteboard(name: .init("notch.test.ui")))
         setUpPanel()
-        func save(_ name: String) {
+        func save(_ name: String) async {
+            await wait(0.35) // let the tab change finish
             let v = panel.contentView!, rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
@@ -100,7 +107,7 @@ import SwiftUI
         let me = AXUIElementCreateApplication(getpid())
         await Task.detached { var v: CFTypeRef?; _ = AXUIElementCopyAttributeValue(me, kAXWindowsAttribute as CFString, &v) }.value
         if CommandLine.arguments.contains("--hold") { print("WINDOW \(panel.windowNumber)"); await wait(20); exit(0) }
-        check("opens", notch.open && panel.isVisible); save("quiet")
+        check("opens", notch.open && panel.isVisible); await save("quiet")
         let text = ["We hung the paper lanterns by the water", "And counted every colour in the dark", "Hold on (hold on)", "You said the night was only getting started", "So I wrote your name in sparks", "Nobody has to go home tonight"]
         let lines = text.enumerated().map { i, t -> Line in
             let s = Double(i) * 4000, parts = t.split(separator: " ").map(String.init), each = 3800 / Double(parts.count)
@@ -108,8 +115,8 @@ import SwiftUI
         }
         let art = NSImage(size: CGSize(width: 128, height: 128), flipped: false) { r in NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])!.draw(in: r, angle: 40); return true }
         music.demo(Track(id: "demo", title: "Paper Lanterns", artist: "Test Band", album: "Demo", duration: 200_000, art: ""), art, Lyrics(kind: "synced", lines: lines), at: 9000)
-        await wait(1.4); save("rich")
-        await wait(1); let rich = await cpu(3); save("rich-next")
+        await wait(1.4); await save("rich")
+        await wait(1); let rich = await cpu(3); await save("rich-next")
         if CommandLine.arguments.contains("--power") {
             func measure(_ what: String) async { music.jumpDemo(12000); await wait(0.8); print(what, String(format: "%.0f%%", await cpu(3))) }
             await measure("rich"); await measure("rich again")
@@ -117,38 +124,38 @@ import SwiftUI
             notch.blurOn = false; await measure("no blur"); notch.blurOn = true
             notch.glow = 0; await measure("no glow"); notch.glow = 1; notch.richOn = false; await measure("simple"); exit(0)
         }
-        notch.big = true; music.jumpDemo(9500); await wait(1.2); save("big"); notch.big = false
-        notch.richOn = false; music.jumpDemo(4500); await wait(1); let simple = await cpu(3); save("simple"); notch.richOn = true
+        notch.big = true; music.jumpDemo(9500); await wait(1.2); await save("big"); notch.big = false
+        notch.richOn = false; music.jumpDemo(4500); await wait(1); let simple = await cpu(3); await save("simple"); notch.richOn = true
         print(String(format: "CPU while lyrics play: rich %.0f%%, simple %.0f%% of one core", rich, simple))
-        notch.lyricsOn = false; await wait(0.6); save("no-lyrics"); notch.lyricsOn = true
+        notch.lyricsOn = false; await wait(0.6); await save("no-lyrics"); notch.lyricsOn = true
 
         // Every tab button, by real mouse clicks
         for tab in Tab.allCases { await press(tab.label); check("click opens \(tab.label)", notch.tab == tab) }
-        await press("Clipboard"); save("clipboard-empty")
+        await press("Clipboard"); await save("clipboard-empty")
         let board = NSPasteboard(name: .init("notch.test.ui"))
         for s in ["https://theyhatelusa.github.io/lyrics/", "Meet by the side door at 7, bring the speaker", "let total = items.reduce(0) { $0 + $1.price }"] { board.clearContents(); board.setString(s, forType: .string); clipboard.check(from: nil) }
-        await wait(0.4); clipboard.pin(clipboard.clips[1]); await wait(0.3); save("clipboard")
+        await wait(0.4); clipboard.pin(clipboard.clips[1]); await wait(0.3); await save("clipboard")
         await press("Copy Meet by the side door at 7, bring the speaker"); check("clicking a clip copies it", board.string(forType: .string)?.hasPrefix("Meet by") == true)
         await press("Clear"); check("Clear keeps the pin", clipboard.clips.count == 1)
 
-        await press("Links"); save("links-empty"); links.add(URL(fileURLWithPath: "/System/Applications/Calculator.app")); links.add(URL(fileURLWithPath: "/Applications")); await wait(0.4); save("links")
+        await press("Links"); await save("links-empty"); links.add(URL(fileURLWithPath: "/System/Applications/Calculator.app")); links.add(URL(fileURLWithPath: "/Applications")); await wait(0.4); await save("links")
         links.move(links.all[1], -1); check("links can be reordered", links.all[0].path == "/Applications")
         await press("Web address"); await wait(0.2); type("not a link"); await press("Add"); check("bad address is refused", links.all.count == 2)
 
-        await press("Reminders and calendar"); save("today-connect")
+        await press("Reminders and calendar"); await save("today-connect")
         let now = Date(); today.remindersOK = true; today.calendarOK = true
         today.meetings = [Meeting(id: "m", title: "Band practice", start: now + 2400, end: now + 6000, join: URL(string: "https://zoom.us/j/1"))]
         today.todos = [Todo(id: "1", title: "Send the invoice", due: now - 7200, timed: true), Todo(id: "2", title: "Call mom", due: now + 86400, timed: true), Todo(id: "3", title: "Return the library books", due: nil, timed: false)]
-        await wait(0.4); save("today"); today.remindersOK = false; today.calendarOK = false
+        await wait(0.4); await save("today"); today.remindersOK = false; today.calendarOK = false
 
-        await press("Notes"); await press("Notes", field: true); type("Rehearsal moved to Friday"); await wait(0.3); save("notes")
+        await press("Notes"); await press("Notes", field: true); type("Rehearsal moved to Friday"); await wait(0.3); await save("notes")
         check("notes save as you type", UserDefaults.standard.string(forKey: "note") == "Rehearsal moved to Friday")
         check("stays open while typing", busy)
 
-        await press("Timer"); await press("5 min"); check("timer preset", timer.minutes == 5); await press("Start"); check("timer starts", timer.ends != nil); await wait(0.3); save("timer")
+        await press("Timer"); await press("5 min"); check("timer preset", timer.minutes == 5); await press("Start"); check("timer starts", timer.ends != nil); await wait(0.3); await save("timer")
         await press("Pause"); check("timer pauses", timer.left != nil); await press("Reset"); check("timer resets", timer.left == nil)
 
-        await press("File shelf"); save("shelf-empty"); shelf.add(URL(fileURLWithPath: "/System/Applications/Calculator.app")); await wait(0.3); save("shelf")
+        await press("File shelf"); await save("shelf-empty"); shelf.add(URL(fileURLWithPath: "/System/Applications/Calculator.app")); await wait(0.3); await save("shelf")
         await press("Clear shelf"); check("shelf clears", shelf.files.isEmpty)
 
         // Showing, hiding and the keyboard
@@ -161,12 +168,12 @@ import SwiftUI
         pressedHotkey(); await wait(0.5); check("shortcut opens and holds", notch.open && staying && panel.isKeyWindow)
         notch.tab = .music; panel.makeFirstResponder(nil); key(124); check("arrow moves to the next tab", notch.tab == .links); key(123); check("and back", notch.tab == .music)
         clickedAway(); check("clicking elsewhere closes", !notch.open); await wait(0.6)
-        offer(Peek(title: "Call mom", detail: "Reminder, due now", tab: .today)); await wait(0.6); check("peek drops down", notch.open && notch.peek != nil); save("peek")
+        offer(Peek(title: "Call mom", detail: "Reminder, due now", tab: .today)); await wait(0.6); check("peek drops down", notch.open && notch.peek != nil); await save("peek")
         await press("Call mom"); check("clicking the peek opens reminders", notch.peek == nil && notch.tab == .today); hide(); await wait(0.6)
         notch.peeksOn = false; offer(Peek(title: "x", detail: "", tab: .today)); check("peeks can be switched off", !notch.open)
         for _ in 0..<40 { show(); hide() }; show(); await wait(0.7); check("opening and closing fast ends up open", notch.open && panel.isVisible); hide(); await wait(0.6)
         let idle = await cpu(3); print(String(format: "CPU while closed: %.2f%%", idle)); check("closed uses almost nothing", idle < 1)
-        notch.tab = .music; show(); await wait(0.7); check("lyrics come back after reopening", notch.open && notch.onScreen); save("reopened"); hide(); await wait(0.6)
+        notch.tab = .music; show(); await wait(0.7); check("lyrics come back after reopening", notch.open && notch.onScreen); await save("reopened"); hide(); await wait(0.6)
 
         settings.orderFrontRegardless(); await wait(0.5)
         let v = settings.contentView!, rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep)

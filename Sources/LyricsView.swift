@@ -115,7 +115,7 @@ struct LineView: View {
                 let (lead, echo) = Self.split(words)
                 VStack(alignment: .leading, spacing: 2) {
                     if !lead.isEmpty { run(lead, size) }
-                    if !echo.isEmpty { run(echo, size * 0.68).opacity(0.8) }
+                    if !echo.isEmpty { run(echo, size * 0.68) }
                 }
             } else {
                 Text(line.text ?? "").font(.system(size: size, weight: .heavy)).fixedSize(horizontal: false, vertical: true)

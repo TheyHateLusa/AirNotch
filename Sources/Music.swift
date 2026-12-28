@@ -46,6 +46,9 @@ final class Music: ObservableObject {
     private func clear() { track = nil; playing = false; art = nil }
 
     private func script(_ body: String, then: ((NSAppleEventDescriptor?) -> Void)? = nil) {
+        #if TESTS
+        return // tests must never reach the real Spotify
+        #endif
         guard running else { clear(); return }
         queue.async { [weak self] in
             var error: NSDictionary?
@@ -60,6 +63,9 @@ final class Music: ObservableObject {
     }
 
     func refresh() {
+        #if TESTS
+        return
+        #endif
         guard !asking, running else { if !running { clear() }; return }
         asking = true
         let asked = Date()
@@ -134,7 +140,22 @@ final class Music: ObservableObject {
         draw.draw(cover, in: CGRect(x: 0, y: 0, width: 3, height: 3))
         return (0..<9).map { i in
             let c = NSColor(srgbRed: CGFloat(px[i * 4]) / 255, green: CGFloat(px[i * 4 + 1]) / 255, blue: CGFloat(px[i * 4 + 2]) / 255, alpha: 1)
-            return Color(hue: c.hueComponent, saturation: min(c.saturationComponent * 1.4, 0.9), brightness: 0.1 + c.brightnessComponent * 0.32)
+            return Color(nsColor: NSColor(hue: c.hueComponent, saturation: min(c.saturationComponent * 1.4, 0.9), brightness: 0.1 + c.brightnessComponent * 0.32, alpha: 1).darkEnough)
         }
+    }
+}
+
+extension NSColor {
+    /// WCAG relative luminance.
+    var luminance: Double {
+        guard let c = usingColorSpace(.sRGB) else { return 1 }
+        func l(_ v: CGFloat) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * l(c.redComponent) + 0.7152 * l(c.greenComponent) + 0.0722 * l(c.blueComponent)
+    }
+    /// Same hue, dark enough that even the dimmer white text on top stays readable.
+    var darkEnough: NSColor {
+        var c = usingColorSpace(.sRGB) ?? .black
+        while c.luminance > 0.05 { c = NSColor(srgbRed: c.redComponent * 0.97, green: c.greenComponent * 0.97, blue: c.blueComponent * 0.97, alpha: 1) }
+        return c
     }
 }

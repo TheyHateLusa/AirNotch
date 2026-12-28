@@ -29,7 +29,7 @@ struct MusicView: View {
                     .onTapGesture { music.openSpotify() }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
-                    Text(track.artist).font(.system(size: 12)).opacity(0.65).lineLimit(1)
+                    Text(track.artist).font(.system(size: 12)).opacity(0.7).lineLimit(1)
                 }.help("\(track.title), \(track.artist)")
             }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             Scrubber(duration: track.duration)
@@ -65,7 +65,7 @@ struct Scrubber: View {
                     .gesture(DragGesture(minimumDistance: 0).onChanged { drag = min(max($0.location.x / g.size.width, 0), 1) }
                         .onEnded { _ in if let drag { music.seek(drag * duration) }; drag = nil })
                 }.frame(height: 10).onHover { over = $0 }.animation(.easeOut(duration: 0.15), value: over)
-                HStack { Text(clock(part * duration)); Spacer(); Text(clock(duration)) }.font(.system(size: 10, weight: .medium).monospacedDigit()).opacity(0.55)
+                HStack { Text(clock(part * duration)); Spacer(); Text(clock(duration)) }.font(.system(size: 10, weight: .medium).monospacedDigit()).opacity(0.7)
             }
         }
     }
@@ -111,7 +111,7 @@ struct ShelfView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 10) { ForEach(shelf.files, id: \.self) { FileItem(url: $0) } }.padding(.top, 6)
                 }
-                Button("Clear shelf") { shelf.files = [] }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).opacity(0.6).help("Takes files off the shelf. The files themselves stay where they are.")
+                Button("Clear shelf") { shelf.files = [] }.buttonStyle(.plain).font(.system(size: 11, weight: .medium)).opacity(0.7).help("Takes files off the shelf. The files themselves stay where they are.")
             }
         }
     }

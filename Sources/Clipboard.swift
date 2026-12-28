@@ -92,7 +92,7 @@ struct ClipboardView: View {
         } else {
             VStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    TextField("Search", text: $search, prompt: Text("Search what you copied").foregroundStyle(.white.opacity(0.6))).textFieldStyle(.plain).font(.system(size: 13))
+                    TextField("Search", text: $search, prompt: Text("Search what you copied").foregroundStyle(.white.opacity(0.75))).textFieldStyle(.plain).font(.system(size: 13))
                         .padding(.horizontal, 11).padding(.vertical, 6).background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.14)))
                     Button("Clear") { clipboard.clear() }.buttonStyle(Pill(solid: false)).help("Removes everything except pinned items")
                 }

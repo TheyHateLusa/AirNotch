@@ -35,6 +35,6 @@ struct NotesView: View {
     @AppStorage("note") private var note = ""
     var body: some View {
         TextEditor(text: $note).font(.system(size: 14)).lineSpacing(3).scrollContentBackground(.hidden).accessibilityLabel("Notes")
-            .overlay(alignment: .topLeading) { if note.isEmpty { Text("Jot something down. It saves as you type.").font(.system(size: 14)).opacity(0.6).padding(.leading, 5).allowsHitTesting(false) } }
+            .overlay(alignment: .topLeading) { if note.isEmpty { Text("Jot something down. It saves as you type.").font(.system(size: 14)).opacity(0.7).padding(.leading, 5).allowsHitTesting(false) } }
     }
 }
