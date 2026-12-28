@@ -9,7 +9,7 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>AirNotch shows what's playing in Spotify and lets you pause, skip and scrub.</string>
+<key>NSAppleEventsUsageDescription</key><string>AirNotch shows what's playing in Spotify or Apple Music and lets you pause, skip and scrub.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>AirNotch shows your reminders and lets you add and check them off.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>AirNotch shows your next events and their call links.</string>
 </dict></plist>

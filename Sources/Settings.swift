@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject var notch: Notch
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var loginProblem = false
+    @AppStorage("player") private var player = "auto"
     var body: some View {
         Form {
             Section("Tabs") {
@@ -23,7 +24,8 @@ struct SettingsView: View {
                         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginProblem = false } catch { loginProblem = true; atLogin = !on }
                     }
             }
-            Section("Lyrics") {
+            Section("Music and lyrics") {
+                Picker("Music app", selection: $player) { Text("Whichever is playing").tag("auto"); ForEach(Player.allCases, id: \.self) { Text($0.name).tag($0.rawValue) } }
                 Toggle("Show lyrics", isOn: $notch.lyricsOn)
                 Picker(selection: $notch.richOn) { Text("Rich").tag(true); Text("Simple").tag(false) } label: {
                     Text("Style"); Text("Rich moves word by word with glow and drifting color. Simple just lights up the current line and is easier on your Mac.")

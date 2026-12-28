@@ -8,7 +8,7 @@ struct MusicView: View {
     @EnvironmentObject var music: Music
     var body: some View {
         if music.denied {
-            Message(title: "Spotify is off limits", detail: "Allow AirNotch to control Spotify in System Settings, under Privacy & Security, Automation.", action: "Open Settings") {
+            Message(title: "\(music.player.name) is off limits", detail: "Allow AirNotch to control \(music.player == .apple ? "Music" : "Spotify") in System Settings, under Privacy & Security, Automation.", action: "Open Settings") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
             }.modifier(Tile())
         } else if let track = music.track {
@@ -17,7 +17,7 @@ struct MusicView: View {
                 if notch.lyricsOn { LyricsPane().modifier(Tile()) }
             }
         } else {
-            Message(title: "It’s quiet in here", detail: "Play something in Spotify.", action: "Open Spotify", run: music.openSpotify).modifier(Tile())
+            Message(title: "It’s quiet in here", detail: "Play something in Spotify or Apple Music.", action: "Open \(music.player.name)", run: music.openPlayer).modifier(Tile())
         }
     }
 
@@ -26,7 +26,7 @@ struct MusicView: View {
             HStack(spacing: 12) {
                 Group { if let art = music.art { Image(nsImage: art).resizable().scaledToFit() } else { Color.white.opacity(0.1) } }
                     .frame(width: 64, height: 64).clipShape(RoundedRectangle(cornerRadius: 4))
-                    .onTapGesture { music.openSpotify() }
+                    .onTapGesture { music.openPlayer() }.help("Open \(music.player.name)")
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
                     Text(track.artist).font(.system(size: 12)).opacity(0.7).lineLimit(1)

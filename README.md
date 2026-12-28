@@ -4,7 +4,7 @@ A free, open source notch for the top of your Mac's screen. It stays hidden unti
 
 ## What's in it
 
-- **Music**: controls for the Spotify app, with lyrics that follow along. Songs with word timing fill in word by word. Lyrics come from [LRCLIB](https://lrclib.net), a free database, so some songs are missing.
+- **Music**: controls for the Spotify and Apple Music apps, with lyrics that follow along. Songs with word timing fill in word by word. Lyrics come from [LRCLIB](https://lrclib.net), a free database, so some songs are missing.
 - **Links**: websites, apps and folders, one click away.
 - **Clipboard**: things you copied, so you can copy them again.
 - **Reminders and calendar**: Apple's own, so they match your iPhone. Type "call mom tomorrow at 5pm" to add one.
@@ -16,13 +16,13 @@ Turn off anything you don't want: right-click its tab, or use the ••• menu
 
 You can read all of the code here, or build it yourself with the steps below.
 
-**What leaves your Mac:** song titles, artists, albums and lengths go to LRCLIB to find lyrics. Album covers come from Spotify. The icon for a saved website is requested from that website. Nothing else is sent. There is no account, no ads and no tracking.
+**What leaves your Mac:** song titles, artists, albums and lengths go to LRCLIB to find lyrics. Album covers come from Spotify. For Apple Music they come from the Music app itself, or from Apple's public song search (itunes.apple.com) when the app has none, which gets the title and artist. The icon for a saved website is requested from that website. Nothing else is sent. There is no account, no ads and no tracking.
 
 **What it asks for, and only when you use that part:**
 
 | macOS asks about | Why |
 | --- | --- |
-| Controlling Spotify | To see what's playing, and to pause, skip and scrub |
+| Controlling Spotify or Music | To see what's playing, and to pause, skip and scrub |
 | Reminders | To show, add and check off your reminders |
 | Calendars | To show your next events and their call links |
 

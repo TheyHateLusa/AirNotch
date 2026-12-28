@@ -79,6 +79,22 @@ import SwiftUI
         notch.ownColor = .yellow; let own = NSColor(notch.ownColor).usingColorSpace(.sRGB)!
         check("text is readable on a white cover and a yellow background", cover.count == 9 && (cover + [own]).allSatisfy { contrast(0.7, on: $0) >= 4.5 && contrast(0.75, on: $0, field: 0.14) >= 4.5 && contrast(0.42, on: $0) >= 3 })
 
+        // Spotify and Apple Music. The replies are real script results, just not from the real apps.
+        func reply(_ s: String) -> NSAppleEventDescriptor { var e: NSDictionary?; return NSAppleScript(source: "return " + s)!.executeAndReturnError(&e) }
+        let sp = Player.spotify.read(reply(#"{"playing", 12.5, "spotify:track:1", "Song", "Band", "Album", 200000, "https://a.co/x.jpg"}"#))
+        check("spotify: reply is read", sp?.playing == true && sp?.ms == 12500 && sp?.track == Track(id: "spotify:track:1", title: "Song", artist: "Band", album: "Album", duration: 200_000, art: "https://a.co/x.jpg"))
+        let am = Player.apple.read(reply(#"{"paused", 3, "", "Song", "Band", "Album", 199500.0, ""}"#))
+        check("apple music: reply is read", am?.playing == false && am?.ms == 3000 && am?.track.id == "apple:Song|Band|Album" && am?.track.duration == 199_500)
+        let blank = reply(#"{"playing", 7, "", "", "", "", 0, ""}"#)
+        let fromNews = Player.apple.read(blank, news: ["Name": "Stream", "Artist": "Band", "Album": "Radio", "Total Time": 180_000])
+        check("apple music: a streamed song is filled in from its announcement", fromNews?.track.title == "Stream" && fromNews?.track.duration == 180_000 && fromNews?.ms == 7000)
+        check("players: nothing loaded means no song", Player.apple.read(blank) == nil && Player.spotify.read(reply("{}")) == nil)
+        check("players: follow the open one, unless one is chosen", Player.pick("auto", now: .spotify, open: [.apple]) == .apple && Player.pick(nil, now: .spotify, open: [.spotify, .apple]) == .spotify && Player.pick("spotify", now: .apple, open: [.apple]) == .spotify)
+        music.hear(.spotify, ["Player State": "Playing"]); music.hear(.apple, ["Player State": "Paused"]); let still = music.player
+        music.hear(.apple, ["Player State": "Playing"]); check("players: starting a song in the other app switches to it, pausing doesn't", still == .spotify && music.player == .apple)
+        let found = Data(#"{"results":[{"artistName":"Someone Else","collectionName":"Album","artworkUrl100":"https://x/no/100x100bb.jpg"},{"artistName":"Band","collectionName":"Hits","artworkUrl100":"https://x/b/100x100bb.jpg"},{"artistName":"Band","collectionName":"album","artworkUrl100":"https://x/c/100x100bb.jpg"}]}"#.utf8)
+        check("covers: same album first, never another artist's", Music.cover(in: found, for: am!.track)?.path == "/c/600x600bb.jpg" && Music.cover(in: Data("{}".utf8), for: am!.track) == nil && Music.coverSearch(Track(id: "", title: "A&B + C", artist: "D", album: "", duration: 0, art: ""))?.query == "term=D%20A%26B%20%2B%20C&entity=song&limit=10")
+
         // Timer
         timer.set(500); check("timer: capped", timer.minutes == 180); timer.set(5); timer.startOrPause(); timer.startOrPause()
         check("timer: pausing keeps the time left", timer.ends == nil && (timer.left ?? 0) > 298); timer.reset()
