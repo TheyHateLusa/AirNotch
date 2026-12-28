@@ -4,6 +4,9 @@ import { trusted } from './agree.js';
 import { load, FAILSAFE_SCHEMA } from './js-yaml.mjs';
 
 globalThis.cleanTitle = cleanTitle;
+// Which of the songs Music saved is this one? -1 if none.
+globalThis.pickSaved = (songsJSON, trackJSON) => { const songs = JSON.parse(songsJSON); return songs.indexOf(pickBest(songs, JSON.parse(trackJSON))); };
+globalThis.addGaps = linesJSON => JSON.stringify(withGaps(JSON.parse(linesJSON)));
 globalThis.chooseLyrics = (exactJSON, searchJSON, trackJSON) => {
   const track = JSON.parse(trackJSON), exact = exactJSON ? JSON.parse(exactJSON) : null;
   const found = [...(exact ? [exact] : []), ...(searchJSON ? JSON.parse(searchJSON) : [])];

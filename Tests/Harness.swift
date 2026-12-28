@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import EventKit
+import SQLite3
 import SwiftUI
 
 /// Clicks through the real panel with made-up data. It never touches Spotify, Reminders, Calendar or the real clipboard.
@@ -10,11 +11,53 @@ import SwiftUI
         let folder = CommandLine.arguments.dropFirst().first ?? NSTemporaryDirectory()
         Task { @MainActor in
             logic()
+            await savedLyrics()
             await screens(folder)
             if locked { print("SCREEN LOCKED: buttons were pressed through accessibility, not with mouse clicks") }
             print(failures == 0 ? "ALL PASSED (\(checks) checks)" : "\(failures) FAILED of \(checks)")
             exit(failures == 0 ? 0 : 1)
         }
+    }
+
+    /// Apple's saved lyrics, from a made-up copy of Music's cache.
+    func savedLyrics() async {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), file = UUID().uuidString
+        try! FileManager.default.createDirectory(at: folder.appending(path: "fsCachedData"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func reply(_ name: String, _ ttml: String, ms: Int = 200_000) -> Data {
+            try! JSONSerialization.data(withJSONObject: ["data": [["attributes": ["name": name, "artistName": "Test Band", "durationInMillis": ms], "relationships": ["artists": ["data": [["id": "1"]]], "syllable-lyrics": ["data": [["attributes": ["ttmlLocalizations": ttml]]]]]]]])
+        }
+        let words = #"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><translation><text for="L1">nope</text></translation></metadata></head><body><div><p begin="10.0" end="12.0"><span begin="10.0" end="10.5">Lan</span><span begin="10.5" end="11.0">terns</span> <span begin="11.0" end="11.5">glow</span><span ttm:role="x-bg"><span begin="11.5" end="11.8">ooh</span> <span begin="11.8" end="12.0">yeah</span></span></p><p begin="1:02.500" end="1:04"><span begin="1:02.500" end="1:04">Tom &amp; me</span></p></div></body></tt>"#
+        var db: OpaquePointer?
+        sqlite3_open(folder.appending(path: "Cache.db").path, &db); defer { sqlite3_close(db) }
+        func add(_ id: Int, _ key: String, _ body: Data, onDisk: Bool = false) {
+            sqlite3_exec(db, "INSERT INTO cfurl_cache_response(entry_ID, request_key) VALUES(\(id), '\(key)'); INSERT INTO cfurl_cache_receiver_data VALUES(\(id), \(onDisk ? 1 : 0), x'\(body.map { String(format: "%02x", $0) }.joined())')", nil, nil, nil)
+        }
+        sqlite3_exec(db, "CREATE TABLE cfurl_cache_response(entry_ID INTEGER PRIMARY KEY, version INTEGER, hash_value INTEGER, storage_policy INTEGER, request_key TEXT UNIQUE, time_stamp NOT NULL DEFAULT CURRENT_TIMESTAMP, partition TEXT); CREATE TABLE cfurl_cache_receiver_data(entry_ID INTEGER PRIMARY KEY, isDataOnFS INTEGER, receiver_data BLOB)", nil, nil, nil)
+        let song = "https://amp-api.music.apple.com/v1/catalog/us/songs/"
+        try! reply("Paper Lanterns", words).write(to: folder.appending(path: "fsCachedData/" + file))
+        add(1, song + "1?include=syllable-lyrics", Data(file.utf8), onDisk: true)
+        add(2, song + "2?include=lyrics", reply("By Line", #"<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="2500ms">One line</p></div></body></tt>"#))
+        add(3, song + "3?include=lyrics", reply("Untimed", "<tt><body><div><p>First</p><p>Second</p></div></body></tt>"))
+        add(4, "https://amp-api.music.apple.com/v1/me/account", reply("Private", words))
+        add(5, song + "5?include=lyrics", reply("Broken", "<tt><p>")); add(6, song + "6?include=lyrics", Data("not json".utf8)); add(7, song + "7?include=lyrics", Data("../Cache.db".utf8), onDisk: true)
+        let finder = LyricsFinder(own: AppleLyrics(folder: folder))
+        func track(_ title: String, _ ms: Double = 200_400, id: String = "apple:") -> Track { Track(id: id + title, title: title, artist: "Test Band", album: "Demo", duration: ms, art: "") }
+        let got = await finder.saved(track("Paper Lanterns")), first = got?.lines.first { $0.gap != true }
+        check("apple lyrics: found, with word times", got?.kind == "synced" && first?.start == 10_000 && first?.words?.map(\.text) == ["Lan", "terns ", "glow ", "(ooh ", "yeah)"] && first?.words?[1].start == 10_500)
+        check("apple lyrics: backing vocals are split off", LineView.split(first?.words ?? []).echo.map(\.text) == ["ooh ", "yeah"])
+        check("apple lyrics: long times, symbols and silences", got?.lines.last?.start == 62_500 && got?.lines.last?.text == "Tom & me" && got?.lines.filter { $0.gap == true }.count == 2)
+        let line = await finder.saved(track("By Line")), plain = await finder.saved(track("Untimed"))
+        check("apple lyrics: line timing and no timing", line?.kind == "synced" && line?.lines.last?.words == nil && line?.lines.last?.end == 2500 && plain?.kind == "plain" && plain?.lines.map(\.text) == ["First", "Second"])
+        var none: [Lyrics?] = []
+        for t in [track("Private"), track("Broken"), track("Missing"), track("Paper Lanterns", 230_000), track("Paper Lanterns", id: "spotify:track:")] { none.append(await finder.saved(t)) }
+        check("apple lyrics: account entries, damage, other lengths and Spotify give nothing", none.allSatisfy { $0 == nil })
+        let idle = await finder.saved(track("Paper Lanterns"), again: true)
+        add(8, song + "8?include=lyrics", reply("Late", words)); try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: folder.appending(path: "Cache.db").path)
+        let late = await finder.saved(track("Late"), again: true)
+        check("apple lyrics: looks again only when Music has saved something", idle == nil && late != nil)
+        let gone = await LyricsFinder(own: AppleLyrics(folder: folder.appending(path: "nowhere"))).saved(track("Paper Lanterns")); check("apple lyrics: no cache, or no permission, means none", gone == nil)
+        check("apple lyrics: odd times", [AppleLyrics.ms("1:00:02.5"), AppleLyrics.ms("x"), AppleLyrics.ms(""), AppleLyrics.ms(nil)] == [3_602_500, nil, nil, nil])
     }
 
     func logic() {

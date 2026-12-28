@@ -156,7 +156,7 @@ final class Music: ObservableObject {
         if changed || answer.playing != playing || abs(drift) > 250 { clock = (answer.ms, answered) }
         else if answer.playing, abs(drift) > 25 { clock = (clock.ms + drift * 0.4, clock.at) } // ease in, so the lyrics never jerk
         if answer.playing != playing { playing = answer.playing }
-        if changed { loadArt(answer.track); loadLyrics() }
+        if changed { loadArt(answer.track); loadLyrics() } else { upgradeLyrics() }
     }
 
     /// If this app is quiet and the other one was already playing before AirNotch opened, switch to it.
@@ -202,6 +202,14 @@ final class Music: ObservableObject {
         Task { @MainActor in
             let found = try? await finder.find(wanted)
             if self.track?.id == wanted.id { self.lyrics = found.map(LyricsState.ready) ?? .failed }
+        }
+    }
+
+    /// Music can save a song's lyrics a moment after it starts, or when its lyrics are opened there.
+    private func upgradeLyrics() {
+        guard let wanted = track, wanted.id.hasPrefix("apple:"), lyrics != .loading else { return }
+        Task { @MainActor in
+            if let better = await finder.saved(wanted, again: true), track?.id == wanted.id, lyrics != .ready(better) { lyrics = .ready(better) }
         }
     }
 

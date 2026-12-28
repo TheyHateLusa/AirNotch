@@ -9,7 +9,8 @@ struct LyricsPane: View {
         case .loading: Message(title: "Finding lyrics…", detail: "")
         case .failed: Message(title: "Couldn’t load lyrics", detail: "The lyrics database didn’t answer.", action: "Try again", run: music.loadLyrics)
         case .ready(let l) where l.kind == "synced":
-            SyncedLyrics(lines: l.lines).id(music.track?.id).overlay(alignment: .bottomTrailing) { if over { tools(timed: true) } }.onHover { over = $0 }
+            SyncedLyrics(lines: l.lines).id("\(music.track?.id ?? "") \(l.lines.count)") // it keeps one height per line
+               .overlay(alignment: .bottomTrailing) { if over { tools(timed: true) } }.onHover { over = $0 }
         case .ready(let l) where l.kind == "plain":
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {

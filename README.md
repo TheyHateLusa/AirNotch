@@ -23,7 +23,7 @@ So far I've only tried it on my own Mac, which runs macOS 26 and doesn't have a 
 
 ## What you can do with it
 
-- **Music:** play, pause and skip in Spotify or Apple Music, with lyrics that follow along. Some songs light up word by word. The lyrics come from [LRCLIB](https://lrclib.net), a free database, so some songs won't have any.
+- **Music:** play, pause and skip in Spotify or Apple Music, with lyrics that follow along. Some songs light up word by word. For Apple Music songs, it uses the lyrics the Music app has already saved on your Mac. Everything else comes from [LRCLIB](https://lrclib.net), a free database, so some songs won't have any.
 - **Links:** keep your favorite websites, apps and folders one click away.
 - **Clipboard:** find something you copied earlier and copy it again.
 - **Reminders and calendar:** these are the same ones on your iPhone. Type "call mom tomorrow at 5pm" and it's added.
@@ -43,7 +43,7 @@ AirNotch does go online for a few things, like lyrics and album covers. This is 
 
 | Service | What it gets | When |
 | --- | --- | --- |
-| [LRCLIB](https://lrclib.net) | Song title, artist, album and length | A song starts and lyrics are needed |
+| [LRCLIB](https://lrclib.net) | Song title, artist, album and length | A song starts, unless Apple Music already saved its lyrics |
 | Spotify's image server | A request for the album cover | A Spotify song starts |
 | Apple's public song search (itunes.apple.com) and image server | Song title and artist, then a request for the cover | An Apple Music song has no cover in the Music app |
 | Websites you save in Links | A request for their icon | You add one, and when AirNotch starts |
@@ -55,9 +55,12 @@ Your Mac will ask your permission for some features, but only when you use them:
 | macOS asks about | Why |
 | --- | --- |
 | Controlling Spotify or Music | To see what's playing, and to pause, skip and scrub |
+| Apple Music and your media library | To read the lyrics the Music app has saved. If you say no, LRCLIB is used |
 | Reminders | To show, add and check off your reminders |
 | Calendars | To show your next events and their call links |
 | Bluetooth | To connect or disconnect a device when you click it |
+
+**Apple Music lyrics** are read from the Music app's own files on your Mac. AirNotch only opens the entries about lyrics, never changes them, and never sends them anywhere. Apple could change how it saves them, and then LRCLIB takes over.
 
 **What you copy** stays in your Mac's memory. It's never saved or sent anywhere, and it's gone when you quit. Anything your password manager marks as private is skipped. Press **Pause** to stop collecting or **Delete all** to wipe it. Removing the widget does both.
 

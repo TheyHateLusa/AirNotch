@@ -11,6 +11,7 @@
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>AirNotch shows what's playing in Spotify or Apple Music and lets you pause, skip and scrub.</string>
+<key>NSAppleMusicUsageDescription</key><string>AirNotch shows the lyrics the Music app has already saved on this Mac. If you say no, it uses a free lyrics database.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>AirNotch connects and disconnects your Bluetooth devices when you ask it to.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>AirNotch shows your reminders and lets you add and check them off.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>AirNotch shows your next events and their call links.</string>
