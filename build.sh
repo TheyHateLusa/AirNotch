@@ -14,7 +14,7 @@ A=$OUT/$NAME.app/Contents
 rm -rf "$OUT/$NAME.app" && mkdir -p $A/MacOS $A/Resources
 bun build engine/entry.js --format=iife --outfile=$A/Resources/engine.js > /dev/null
 cp Info.plist $A/
-cp LICENSE engine/js-yaml.LICENSE $A/Resources/
+cp LICENSE engine/js-yaml.LICENSE icon/AirNotch.icns $A/Resources/
 plutil -replace CFBundleExecutable -string $NAME $A/Info.plist
 [ $NAME = AirNotchTest ] && plutil -replace CFBundleIdentifier -string io.github.theyhatelusa.airnotch.test $A/Info.plist
 for arch in $ARCHS; do swiftc -swift-version 5 $FLAGS -target $arch-apple-macosx14.0 $FILES -o $OUT/$NAME-$arch & done; wait
