@@ -2,6 +2,15 @@
 
 A free, open source notch for the top of your Mac's screen. It stays hidden until you move the mouse to the top center, then drops down. It works on Macs with or without a real notch, on macOS 14 or later. The Liquid Glass look needs macOS 26; older versions get frosted glass.
 
+![AirNotch open on the music page, with the current lyric lit up word by word. The song is made up.](docs/music.jpg)
+
+## Download
+
+1. Get **AirNotch.zip** from the [latest release](https://github.com/TheyHateLusa/AirNotch/releases/latest), open it, and drag AirNotch into Applications.
+2. Open it. macOS will warn you, because AirNotch isn't registered with Apple, which costs $99 a year.
+3. Go to System Settings, Privacy & Security, scroll down, and choose **Open Anyway**.
+4. Move your mouse to the top center of the screen.
+
 ## What's in it
 
 - **Music**: controls for the Spotify and Apple Music apps, with lyrics that follow along. Songs with word timing fill in word by word. Lyrics come from [LRCLIB](https://lrclib.net), a free database, so some songs are missing.
@@ -43,8 +52,6 @@ Like any website you visit, these can see your internet address. Nothing else is
 **Your clipboard** is kept in memory only. It is never saved or sent, it clears when you quit, and items that password managers mark as private are skipped. **Pause** stops collecting, **Delete all** removes everything, and removing the widget does both.
 
 **Screen time** is kept in one file on your Mac, `~/Library/Application Support/AirNotch/screentime.json`, for 30 days. **Delete all** removes the file.
-
-**Opening it the first time:** AirNotch isn't registered with Apple, which costs $99 a year, so macOS will warn you. Open it once, then go to System Settings, Privacy & Security, and choose Open Anyway.
 
 ## Keys
 
