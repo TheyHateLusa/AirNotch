@@ -61,6 +61,7 @@ import SwiftUI
         let m = Monitor(); m.watch(true); m.watch(true); m.watch(false); let kept = m.watching; m.watch(false)
         check("monitor: measures while anything shows it, then stops", kept && !m.watching)
         check("monitor: real readings make sense", m.memory.used > 1e9 && m.memory.used < m.memory.total && m.disk.free > 0 && m.disk.free < m.disk.total)
+        check("sizes: nothing is a number, not a word", Monitor.size(0).hasPrefix("0"))
         check("time in words", [30, 60, 3600, 11_520].map(span) == ["under 1m", "1m", "1h", "3h 12m"])
 
         // Screen time

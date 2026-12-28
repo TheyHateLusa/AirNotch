@@ -83,7 +83,8 @@ final class Monitor: ObservableObject {
         return (Double(v?.volumeAvailableCapacityForImportantUsage ?? 0), Double(v?.volumeTotalCapacity ?? 0))
     }
 
-    static func size(_ bytes: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
+    private static let sizes: ByteCountFormatter = { let f = ByteCountFormatter(); f.countStyle = .file; f.allowsNonnumericFormatting = false; return f }() // or it writes "Zero KB"
+    static func size(_ bytes: Double) -> String { sizes.string(fromByteCount: Int64(bytes)) }
     static func gigabytes(_ bytes: Double) -> String { String(format: "%.1f", bytes / 1_073_741_824) } // memory is counted in 1024s
     var batteryWords: String? { battery.map { b in
         let left = b.minutes.map { ", " + span(Double($0) * 60) + (b.charging ? " to full" : " left") } ?? ""
