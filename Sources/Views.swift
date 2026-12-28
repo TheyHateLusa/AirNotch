@@ -1,21 +1,46 @@
 import ServiceManagement
 import SwiftUI
 
-enum Tab: String, CaseIterable { case music, timer, shelf
-    var icon: String { switch self { case .music: "music.note"; case .timer: "timer"; case .shelf: "tray" } }
-    var label: String { switch self { case .music: "Music"; case .timer: "Timer"; case .shelf: "File shelf" } }
+enum Tab: String, CaseIterable { case music, links, timer, shelf
+    var icon: String { switch self { case .music: "music.note"; case .links: "bookmark"; case .timer: "timer"; case .shelf: "tray" } }
+    var label: String { switch self { case .music: "Music"; case .links: "Links"; case .timer: "Timer"; case .shelf: "File shelf" } }
 }
+
+enum Background: String { case cover, black, color }
 
 final class Notch: ObservableObject {
     @Published var open = false
     @Published var tab = Tab.music
     @AppStorage("lyricsOn") var lyricsOn = true { willSet { objectWillChange.send() } }
     @AppStorage("timerOn") var timerOn = true { willSet { objectWillChange.send() } }
+    @AppStorage("linksOn") var linksOn = true { willSet { objectWillChange.send() } }
     @AppStorage("shelfOn") var shelfOn = true { willSet { objectWillChange.send() } }
-    var tabs: [Tab] { Tab.allCases.filter { $0 == .music || ($0 == .timer && timerOn) || ($0 == .shelf && shelfOn) } }
+    @AppStorage("lyricSize") var lyricSize = 22.0 { willSet { objectWillChange.send() } }
+    @AppStorage("glow") var glow = 1.0 { willSet { objectWillChange.send() } }
+    @AppStorage("blurOn") var blurOn = true { willSet { objectWillChange.send() } }
+    @AppStorage("background") var background: Background = .cover { willSet { objectWillChange.send() } }
+    @AppStorage("color") var color = "0.16,0.2,0.42" { willSet { objectWillChange.send() } }
+    @AppStorage("width") var width = 620.0 { willSet { objectWillChange.send() } }
+    @AppStorage("firstTab") var firstTab = "last" { willSet { objectWillChange.send() } }
+    @AppStorage("delay") var delay = 0.0 { willSet { objectWillChange.send() } }
+    @Published private var nudges = UserDefaults.standard.dictionary(forKey: "nudges") as? [String: Double] ?? [:] { didSet { UserDefaults.standard.set(nudges, forKey: "nudges") } }
+    var openSettings: () -> Void = {}
+
+    var ownColor: Color {
+        get { let c = color.split(separator: ",").compactMap { Double($0) }; return c.count == 3 ? Color(.sRGB, red: c[0], green: c[1], blue: c[2]) : .black }
+        set { if let p = NSColor(newValue).usingColorSpace(.sRGB), // capped, so white text stays readable
+                 let c = NSColor(hue: p.hueComponent, saturation: p.saturationComponent, brightness: min(p.brightnessComponent, 0.5), alpha: 1).usingColorSpace(.sRGB) { color = "\(c.redComponent),\(c.greenComponent),\(c.blueComponent)" } }
+    }
+    func nudge(_ id: String?) -> Double { id.flatMap { nudges[$0] } ?? 0 }
+    func nudge(_ id: String?, by ms: Double) { if let id { let n = nudge(id) + ms; nudges[id] = n == 0 ? nil : n } }
+    /// How far ahead of the music to run the lyrics, in ms.
+    func lead(_ id: String?) -> Double { nudge(id) - delay }
+
+    var tabs: [Tab] { Tab.allCases.filter { $0 == .music || ($0 == .links && linksOn) || ($0 == .timer && timerOn) || ($0 == .shelf && shelfOn) } }
     var size: CGSize {
         switch tab {
-        case .music: lyricsOn ? CGSize(width: 620, height: 236) : CGSize(width: 300, height: 236)
+        case .music: lyricsOn ? CGSize(width: width, height: 236) : CGSize(width: 300, height: 236)
+        case .links: CGSize(width: 480, height: 206)
         case .timer: CGSize(width: 356, height: 190)
         case .shelf: CGSize(width: 440, height: 190)
         }
@@ -48,13 +73,15 @@ struct RootView: View {
     @EnvironmentObject var notch: Notch
     @EnvironmentObject var music: Music
     @EnvironmentObject var shelf: Shelf
+    @EnvironmentObject var links: Links
     let inset: CGFloat // height of a real notch, if the screen has one
 
     var body: some View {
         let size = notch.size
         ZStack(alignment: .top) {
             Color.black
-            if notch.tab == .music, music.track != nil {
+            if notch.background == .color { notch.ownColor }
+            if notch.background == .cover, notch.tab == .music, music.track != nil {
                 RadialGradient(colors: [music.tint.opacity(0.75), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 420)
             }
             VStack(spacing: 10) {
@@ -62,6 +89,7 @@ struct RootView: View {
                 Group {
                     switch notch.tab {
                     case .music: MusicView()
+                    case .links: LinksView()
                     case .timer: TimerView()
                     case .shelf: ShelfView()
                     }
@@ -73,10 +101,19 @@ struct RootView: View {
         }
         .frame(width: notch.open ? size.width : 170, height: notch.open ? size.height + inset : 0.5, alignment: .top)
         .clipShape(NotchShape())
-        .onDrop(of: [.fileURL], isTargeted: nil) { items in
-            guard notch.shelfOn else { return false }
-            notch.tab = .shelf
-            return shelf.take(items)
+        .onDrop(of: [.fileURL, .url], isTargeted: nil) { items in
+            // Files go to the shelf unless the links tab is showing; web addresses always become links.
+            let toLinks = notch.tab == .links
+            for item in items {
+                _ = item.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    DispatchQueue.main.async {
+                        if url.isFileURL, !toLinks, notch.shelfOn { shelf.add(url); notch.tab = .shelf }
+                        else if notch.linksOn { links.add(url); notch.tab = .links }
+                    }
+                }
+            }
+            return !items.isEmpty
         }
         .animation(.spring(response: 0.36, dampingFraction: 0.8), value: notch.open)
         .animation(.spring(response: 0.36, dampingFraction: 0.85), value: size)
@@ -95,9 +132,11 @@ struct RootView: View {
             Spacer()
             Menu {
                 Toggle("Lyrics", isOn: $notch.lyricsOn)
+                Toggle("Links", isOn: $notch.linksOn)
                 Toggle("Timer", isOn: $notch.timerOn)
                 Toggle("File shelf", isOn: $notch.shelfOn)
                 Divider()
+                Button("Customize…") { notch.openSettings() }
                 Toggle("Open at login", isOn: Binding(get: { SMAppService.mainApp.status == .enabled }, set: { on in
                     do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { NSSound.beep() }
                 }))
@@ -206,11 +245,23 @@ struct Pill: ButtonStyle {
 struct LyricsPane: View {
     @EnvironmentObject var notch: Notch
     @EnvironmentObject var music: Music
+    @State private var over = false
+    var nudger: some View {
+        let id = music.track?.id
+        return HStack(spacing: 8) {
+            Button("Later") { notch.nudge(id, by: -100) }.help("The lyrics are ahead of the singing")
+            Text(String(format: "%+.1f s", notch.nudge(id) / 1000)).monospacedDigit().opacity(0.7)
+            Button("Earlier") { notch.nudge(id, by: 100) }.help("The lyrics are behind the singing")
+        }
+        .font(.system(size: 11, weight: .semibold)).buttonStyle(Press())
+        .padding(.horizontal, 11).padding(.vertical, 6).background(Capsule().fill(.black.opacity(0.8)))
+    }
     var body: some View {
         switch music.lyrics {
         case .loading: Message(title: "Finding lyrics…", detail: "")
         case .failed: Message(title: "Couldn’t load lyrics", detail: "The lyrics database didn’t answer.", action: "Try again", run: music.loadLyrics)
-        case .ready(let l) where l.kind == "synced": SyncedLyrics(lines: l.lines)
+        case .ready(let l) where l.kind == "synced":
+            SyncedLyrics(lines: l.lines).overlay(alignment: .bottomTrailing) { if over { nudger } }.onHover { over = $0 }
         case .ready(let l) where l.kind == "plain":
             ScrollView(showsIndicators: false) { Text(l.lines.map { $0.text ?? "" }.joined(separator: "\n")).font(.system(size: 15, weight: .semibold)).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14) }.mask(fade)
         case .ready(let l): Message(title: l.kind == "instrumental" ? "Instrumental" : "No lyrics for this one", detail: l.kind == "instrumental" ? "No words in this one." : "It isn’t in the lyrics database yet.")
@@ -237,12 +288,12 @@ struct SyncedLyrics: View {
                             .contentShape(Rectangle()).onTapGesture { browsingUntil = .distantPast; music.seek(lines[i].start) }
                     }
                     Color.clear.frame(height: 150)
-                }
+                }.padding(.horizontal, 12)
             }
-            .mask(fade)
+            .mask(fade).padding(.horizontal, -12) // room for the glow at the edges
             .onReceive(tick) { _ in
                 guard notch.open else { return }
-                let index = (lines.lastIndex { $0.start <= music.position() + 150 }) ?? -1
+                let index = (lines.lastIndex { $0.start <= music.position() + notch.lead(music.track?.id) + 150 }) ?? -1
                 guard index != current else { return }
                 let first = current == -1
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { current = index }
@@ -274,29 +325,29 @@ struct LineView: View {
     @EnvironmentObject var notch: Notch
     @EnvironmentObject var music: Music
     let line: Line, on: Bool, distance: Int
-    private let font = Font.system(size: 22, weight: .heavy)
+    private var font: Font { .system(size: notch.lyricSize, weight: .heavy) }
 
     var body: some View {
         Group {
             if line.gap == true { dots }
             else if on, let words = line.words {
                 TimelineView(.animation(paused: !music.playing || !notch.open)) { t in
-                    let now = music.position(t.date)
-                    Flow { ForEach(Array(Self.units(words).enumerated()), id: \.offset) { _, unit in HStack(spacing: 0) { ForEach(unit.indices, id: \.self) { WordView(word: unit[$0], now: now, font: font) } } } }
+                    let now = music.position(t.date) + notch.lead(music.track?.id)
+                    Flow { ForEach(Array(Self.units(words).enumerated()), id: \.offset) { _, unit in HStack(spacing: 0) { ForEach(unit.indices, id: \.self) { WordView(word: unit[$0], now: now, font: font, strength: notch.glow) } } } }
                 }
             } else if let words = line.words {
                 Flow { ForEach(Array(Self.units(words).enumerated()), id: \.offset) { _, unit in Text(unit.map(\.text).joined()).font(font) } }
             } else {
-                Text(line.text ?? "").font(font).fixedSize(horizontal: false, vertical: true).shadow(color: .white.opacity(on ? 0.55 : 0), radius: 9)
+                Text(line.text ?? "").font(font).fixedSize(horizontal: false, vertical: true).shadow(color: .white.opacity(on ? min(0.55 * notch.glow, 1) : 0), radius: 9)
             }
         }
-        .opacity(on ? 1 : 0.34).scaleEffect(on ? 1 : 0.88, anchor: .leading).blur(radius: on ? 0 : min(Double(distance) * 0.5, 2))
+        .opacity(on ? 1 : 0.34).scaleEffect(on ? 1 : 0.88, anchor: .leading).blur(radius: on || !notch.blurOn ? 0 : min(Double(distance) * 0.5, 2))
         .padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var dots: some View {
         TimelineView(.animation(paused: !on || !music.playing || !notch.open)) { t in
-            let p = (music.position(t.date) - line.start) / max(1, line.end - line.start) * 3
+            let p = (music.position(t.date) + notch.lead(music.track?.id) - line.start) / max(1, line.end - line.start) * 3
             HStack(spacing: 7) { ForEach(0..<3, id: \.self) { i in Circle().frame(width: 9, height: 9).opacity(0.3 + 0.7 * min(max(p - Double(i), 0), 1)) } }
         }.frame(height: 24).opacity(on ? 1 : 0)
     }
@@ -313,7 +364,7 @@ struct LineView: View {
 }
 
 struct WordView: View {
-    let word: Word, now: Double, font: Font
+    let word: Word, now: Double, font: Font, strength: Double
     var body: some View {
         let length = max(1, word.end - word.start), p = min(max((now - word.start) / length, 0), 1)
         let swell = min(max((now - word.start) / min(length, 450), 0), 1), fade = min(max(1 - max(0, now - word.end) / 550, 0), 1)
@@ -321,7 +372,7 @@ struct WordView: View {
         let edge = p * 1.16 - 0.08
         Text(word.text).font(font).opacity(0.36)
             .overlay { Text(word.text).font(font).mask(LinearGradient(stops: [.init(color: .black, location: max(0, edge - 0.08)), .init(color: .clear, location: min(1, max(0.0001, edge + 0.08)))], startPoint: .leading, endPoint: .trailing)).opacity(p > 0 ? 1 : 0) }
-            .shadow(color: .white.opacity(glow * 0.85), radius: 7).scaleEffect(1 + glow * 0.07, anchor: .bottom).offset(y: -glow * 1.2)
+            .shadow(color: .white.opacity(min(glow * 0.85 * strength, 1)), radius: 7).scaleEffect(1 + glow * 0.07, anchor: .bottom).offset(y: -glow * 1.2)
     }
 }
 
@@ -398,7 +449,7 @@ struct FileItem: View {
         .onDrag { NSItemProvider(object: url as NSURL) }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .overlay(alignment: .topTrailing) {
-            if over { Button { shelf.files.removeAll { $0 == url } } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 15)).symbolRenderingMode(.palette).foregroundStyle(.black, .white) }.buttonStyle(.plain).accessibilityLabel("Take off shelf") }
+            if over { RemoveButton(label: "Take off shelf") { shelf.files.removeAll { $0 == url } } }
         }.onHover { over = $0 }
     }
 }

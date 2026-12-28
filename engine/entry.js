@@ -1,11 +1,13 @@
 // Runs inside JavaScriptCore. Swift does the network calls; this picks and parses the lyrics.
 import { cleanTitle, pickBest, parseLRC, parseLyricsfile, withGaps } from './lyrics.js';
+import { trusted } from './agree.js';
 import { load, FAILSAFE_SCHEMA } from './js-yaml.mjs';
 
 globalThis.cleanTitle = cleanTitle;
 globalThis.chooseLyrics = (exactJSON, searchJSON, trackJSON) => {
   const track = JSON.parse(trackJSON), exact = exactJSON ? JSON.parse(exactJSON) : null;
-  const best = pickBest([...(exact ? [exact] : []), ...(searchJSON ? JSON.parse(searchJSON) : [])], track) || exact;
+  const found = [...(exact ? [exact] : []), ...(searchJSON ? JSON.parse(searchJSON) : [])];
+  const best = pickBest(trusted(found.filter(r => pickBest([r], track)), track.duration / 1000), track) || exact;
   if (!best) return JSON.stringify({ kind: 'none', lines: [] });
   if (Math.abs(best.duration - track.duration / 1000) <= 2.5) {
     let lines = [];

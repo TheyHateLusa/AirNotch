@@ -22,9 +22,7 @@ actor LyricsFinder {
         var failure: Error?
         var exact: String?, search: String?
         do { exact = try await get("get", base.merging(["album_name": track.album, "duration": String(Int((track.duration / 1000).rounded()))]) { a, _ in a }) } catch { failure = error }
-        if exact?.contains("\"hasWordSync\":true") != true {
-            do { search = try await get("search", base) } catch { failure = error }
-        }
+        do { search = try await get("search", base) } catch { failure = error }
         if exact == nil, search == nil, let failure { throw failure }
         let info = try JSONSerialization.data(withJSONObject: ["title": track.title, "artist": track.artist, "duration": track.duration] as [String: Any])
         let answer = js.objectForKeyedSubscript("chooseLyrics")?.call(withArguments: [exact ?? "", search ?? "", String(decoding: info, as: UTF8.self)])?.toString() ?? ""

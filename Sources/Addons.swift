@@ -29,8 +29,4 @@ final class Shelf: ObservableObject {
     @Published var files: [URL] { didSet { UserDefaults.standard.set(files.map(\.path), forKey: "shelf") } }
     init() { files = (UserDefaults.standard.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
     func add(_ url: URL) { if !files.contains(url) { files.append(url) } }
-    func take(_ providers: [NSItemProvider]) -> Bool {
-        for p in providers { _ = p.loadObject(ofClass: URL.self) { url, _ in if let url, url.isFileURL { DispatchQueue.main.async { self.add(url) } } } }
-        return !providers.isEmpty
-    }
 }
