@@ -158,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let height = Notch.maxHeight + inset
         panel.setFrame(CGRect(x: s.frame.midX - Notch.maxWidth / 2, y: s.frame.maxY - height, width: Notch.maxWidth, height: height), display: true)
         panel.orderFrontRegardless()
+        notch.onScreen = true
         notch.open = true
         music.watch(true)
     }
@@ -169,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastDrag = NSPasteboard(name: .drag).changeCount
         music.watch(false)
         today.closed()
-        _ = later(0.45) { if !$0.notch.open { $0.panel.orderOut(nil); $0.notch.peek = nil } }
+        _ = later(0.45) { if !$0.notch.open { $0.panel.orderOut(nil); $0.notch.onScreen = false; $0.notch.peek = nil } }
     }
 }
 

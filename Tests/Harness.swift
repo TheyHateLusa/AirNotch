@@ -165,7 +165,8 @@ import SwiftUI
         await press("Call mom"); check("clicking the peek opens reminders", notch.peek == nil && notch.tab == .today); hide(); await wait(0.6)
         notch.peeksOn = false; offer(Peek(title: "x", detail: "", tab: .today)); check("peeks can be switched off", !notch.open)
         for _ in 0..<40 { show(); hide() }; show(); await wait(0.7); check("opening and closing fast ends up open", notch.open && panel.isVisible); hide(); await wait(0.6)
-        check("closed uses almost nothing", await cpu(2) < 3)
+        let idle = await cpu(3); print(String(format: "CPU while closed: %.2f%%", idle)); check("closed uses almost nothing", idle < 1)
+        notch.tab = .music; show(); await wait(0.7); check("lyrics come back after reopening", notch.open && notch.onScreen); save("reopened"); hide(); await wait(0.6)
 
         settings.orderFrontRegardless(); await wait(0.5)
         let v = settings.contentView!, rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: rep)

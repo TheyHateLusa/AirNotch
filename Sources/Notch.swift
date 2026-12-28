@@ -17,6 +17,7 @@ struct Peek: Equatable { var title: String, detail: String, tab: Tab }
 
 final class Notch: ObservableObject {
     @Published var open = false
+    @Published var onScreen = false // outlasts `open` by the closing animation; nothing is drawn or timed without it
     @Published var tab = Tab.music
     @Published var peek: Peek?
     @Published var awake: NSObjectProtocol?
@@ -112,12 +113,12 @@ struct RootView: View {
         ZStack(alignment: .top) {
             if notch.background == .glass { GlassBackdrop(); if inset > 0 { Color.black.frame(height: inset) } } else { Color.black }
             if notch.background == .color { notch.ownColor }
-            if notch.background == .cover || notch.background == .glass, notch.tab == .music, notch.peek == nil, music.track != nil {
+            if notch.background == .cover || notch.background == .glass, notch.tab == .music, notch.peek == nil, notch.onScreen, music.track != nil {
                 CoverBackdrop(colors: music.colors, moving: notch.open && notch.richOn && !calm && music.playing)
                     .opacity(notch.background == .glass ? 0.6 : 1)
             }
             Group {
-                if let peek = notch.peek { peekView(peek) } else {
+                if !notch.onScreen { Color.clear } else if let peek = notch.peek { peekView(peek) } else {
                     VStack(spacing: 10) { header; content.frame(maxWidth: .infinity, maxHeight: .infinity).id(notch.tab).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
                         .padding(.horizontal, 28).padding(.top, 9).padding(.bottom, 18)
                 }

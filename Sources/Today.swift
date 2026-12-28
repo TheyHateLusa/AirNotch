@@ -17,10 +17,13 @@ final class Today: ObservableObject {
     private var alarm: Timer?
     private var announced: Set<String> = []
 
+    private var listening = false
     func start() {
+        defer { refresh() }
+        guard !listening else { return }
+        listening = true
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.refresh() }
-        refresh()
     }
     func stop() { alarm?.invalidate(); alarm = nil }
 
