@@ -6,90 +6,136 @@ final class Host<V: View>: NSHostingView<V> { override func acceptsFirstMouse(fo
 final class NotchPanel: NSPanel { override var canBecomeKey: Bool { true } } // borderless panels refuse typing otherwise
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let notch = Notch(), music = Music(), timer = Countdown(), shelf = Shelf(), links = Links()
-    let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: 820, height: 300), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    let notch = Notch(), music = Music(), timer = Countdown(), shelf = Shelf(), links = Links(), today = Today()
+    var clipboard = Clipboard()
+    let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: Notch.maxWidth, height: Notch.maxHeight), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     lazy var settings: NSWindow = {
         let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView().environmentObject(notch)))
         window.title = "Customize Notch"; window.styleMask = [.titled, .closable]; window.isReleasedWhenClosed = false
         return window
     }()
+    lazy var hotkey = Hotkey { [weak self] in self?.pressedHotkey() }
     var opening: DispatchWorkItem?, closing: DispatchWorkItem?
     var menuOpen = false, holdUntil = Date.distantPast, monitors: [Any] = [], inset: CGFloat = 0
+    var staying = false // opened from the keyboard, so the mouse being elsewhere doesn't close it
 
-    func root(_ inset: CGFloat) -> some View { RootView(inset: inset).environmentObject(notch).environmentObject(music).environmentObject(timer).environmentObject(shelf).environmentObject(links) }
+    func root(_ inset: CGFloat) -> some View {
+        RootView(inset: inset).environmentObject(notch).environmentObject(music).environmentObject(timer).environmentObject(shelf)
+            .environmentObject(links).environmentObject(clipboard).environmentObject(today)
+    }
 
-    func applicationDidFinishLaunching(_ note: Notification) {
-        if let i = CommandLine.arguments.firstIndex(of: "--snapshots") { return snapshots(CommandLine.arguments[i + 1]) }
+    func setUpPanel() {
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
         panel.hidesOnDeactivate = false; panel.becomesKeyOnlyIfNeeded = true; panel.isReleasedWhenClosed = false
         panel.contentView = Host(rootView: root(0))
-        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp]
-        monitors = [NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] in self?.mouse($0) } as Any,
-                    NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] in self?.mouse($0); return $0 } as Any]
+        timer.onRing = { [weak self] in self?.notch.peek = nil; self?.notch.tab = .timer; self?.show(for: 8) }
+        today.onDue = { [weak self] in self?.offer($0) }
+        notch.openSettings = { [weak self] in self?.showSettings() }
+        notch.hotkeyChanged = { [weak self] in if let self { self.hotkey.set(self.notch.hotkeyOn) } }
+        notch.tabsChanged = { [weak self] in self?.startTabs() }
+    }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        #if TESTS
+        return runTests()
+        #else
+        setUpPanel()
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp, .leftMouseDown]
+        monitors = [NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] e in if e.type == .leftMouseDown { self?.clickedAway() } else { self?.mouse(e) } } as Any,
+                    NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] in self?.mouse($0); return $0 } as Any,
+                    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] in self?.typed($0) == true ? nil : $0 } as Any]
         for (name, on) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.menuOpen = on; if !on { self?.mouse(nil) } }
         }
-        timer.onRing = { [weak self] in
-            guard let self else { return }
-            self.notch.tab = .timer; self.holdUntil = Date().addingTimeInterval(8); self.show()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 8.1) { self.mouse(nil) }
+        for name in [NSWindow.willCloseNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.async { self?.mouse(nil) } }
         }
-        // The notch stays down while settings are open, so changes show as they're made.
-        notch.openSettings = { [weak self] in
-            guard let self else { return }
-            if !self.settings.isVisible, let s = self.screen { self.settings.setFrameTopLeftPoint(CGPoint(x: s.frame.midX - 210, y: s.frame.maxY - 290 - self.inset)) }
-            self.show(); NSApp.activate(ignoringOtherApps: true); self.settings.makeKeyAndOrderFront(nil)
-        }
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] _ in DispatchQueue.main.async { self?.mouse(nil) } }
         music.start()
+        startTabs()
+        hotkey.set(notch.hotkeyOn)
         // Say hello once, so it's clear where the notch lives.
-        if !UserDefaults.standard.bool(forKey: "greeted") {
-            UserDefaults.standard.set(true, forKey: "greeted")
-            holdUntil = Date().addingTimeInterval(5); show()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5.1) { self.mouse(nil) }
-        }
+        if !UserDefaults.standard.bool(forKey: "greeted") { UserDefaults.standard.set(true, forKey: "greeted"); show(for: 5) }
+        #endif
+    }
+
+    /// A hidden tab does no work in the background.
+    private var running: Set<Tab> = []
+    func startTabs() {
+        let on = Set(notch.tabs)
+        if on.contains(.clipboard) != running.contains(.clipboard) { clipboard.watch(on.contains(.clipboard)) }
+        if on.contains(.today), !running.contains(.today) { today.start() } else if !on.contains(.today) { today.stop() }
+        running = on
     }
 
     /// Opening the app again (from Finder or Spotlight) drops the notch down.
-    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        holdUntil = Date().addingTimeInterval(4); show()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) { self.mouse(nil) }
-        return false
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool { show(for: 4); return false }
+
+    func showSettings() {
+        if !settings.isVisible, let s = screen { settings.setFrameTopLeftPoint(CGPoint(x: s.frame.midX - 220, y: s.frame.maxY - 330 - inset)) }
+        show(); NSApp.activate(ignoringOtherApps: true); settings.makeKeyAndOrderFront(nil)
     }
 
+    func offer(_ peek: Peek) {
+        // Never over a film, a game or a presentation, and never in place of something already open.
+        guard notch.peeksOn, notch.tabs.contains(.today), !notch.open, !NSApp.currentSystemPresentationOptions.contains(.fullScreen) else { return }
+        notch.peek = peek
+        show(for: 7)
+    }
+
+    // MARK: Mouse and keyboard
+
     var screen: NSScreen? { NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main }
+    var writing: Bool { panel.isKeyWindow && panel.firstResponder is NSText }
+    var busy: Bool {
+        menuOpen || staying || writing || NSEvent.pressedMouseButtons != 0 || Date() < holdUntil || settings.isVisible || NSApp.windows.contains { $0 is NSOpenPanel && $0.isVisible }
+    }
 
     func mouse(_ event: NSEvent?) {
         let p = NSEvent.mouseLocation
         if notch.open {
             let size = notch.size, f = panel.frame
-            let zone = CGRect(x: f.midX - size.width / 2 - 14, y: f.maxY - size.height - inset - 14, width: size.width + 28, height: size.height + inset + 20)
-            let pressing = NSEvent.pressedMouseButtons != 0
-            if zone.contains(p) || menuOpen || pressing || Date() < holdUntil || settings.isVisible || NSApp.modalWindow != nil || NSApp.windows.contains { $0 is NSOpenPanel && $0.isVisible } { closing?.cancel(); closing = nil }
-            else if closing == nil { closing = later(0.3) { $0.hide() } }
+            let inside = CGRect(x: f.midX - size.width / 2 - 14, y: f.maxY - size.height - inset - 14, width: size.width + 28, height: size.height + inset + 20).contains(p)
+            if inside { staying = false }
+            if inside || busy { closing?.cancel(); closing = nil }
+            else if closing == nil { closing = later(0.3) { me in me.closing = nil; if !me.busy { me.hide() } } }
             return
         }
         guard let s = screen else { return }
         let dragging = event?.type == .leftMouseDragged
         let hit = abs(p.x - s.frame.midX) < 95 && p.y >= s.frame.maxY - (dragging ? 26 : 3)
-        let drop = hit && dragging ? dropTab : nil
+        let drop = hit && dragging ? dropTab(NSPasteboard(name: .drag)) : nil
         guard hit, !dragging || drop != nil else { opening?.cancel(); opening = nil; return }
-        if opening == nil { opening = later(0.12) { me in
-            me.notch.tab = drop ?? me.notch.tabs.first { $0.rawValue == me.notch.firstTab } ?? me.notch.tab
-            me.show()
-        } }
+        if opening == nil { opening = later(0.12) { me in if let drop { me.notch.tab = drop } else { me.chooseFirstTab() }; me.show() } }
+    }
+    func chooseFirstTab() { if let first = notch.tabs.first(where: { $0.rawValue == notch.firstTab }) { notch.tab = first } else if !notch.tabs.contains(notch.tab) { notch.tab = notch.tabs[0] } }
+
+    func clickedAway() { staying = false; if notch.open, !settings.isVisible { hide() } }
+
+    func pressedHotkey() {
+        if notch.open, notch.peek == nil { hide(); return }
+        notch.peek = nil
+        chooseFirstTab(); staying = true; show(); panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Escape closes, Command-1 to 7 picks a tab, and the arrows move between tabs when nothing is being typed.
+    func typed(_ e: NSEvent) -> Bool {
+        guard notch.open, e.window === panel else { return false }
+        if e.keyCode == 53 { hide(); return true }
+        if e.modifierFlags.contains(.command), let n = e.charactersIgnoringModifiers.flatMap(Int.init), notch.tabs.indices.contains(n - 1) { notch.tab = notch.tabs[n - 1]; return true }
+        if !writing, e.keyCode == 123 || e.keyCode == 124 { notch.step(e.keyCode == 123 ? -1 : 1); return true }
+        return false
     }
 
     /// Where the thing being dragged belongs, if anywhere.
-    var dropTab: Tab? {
-        let board = NSPasteboard(name: .drag)
+    func dropTab(_ board: NSPasteboard) -> Tab? {
         guard board.changeCount != lastDrag else { return nil }
-        if board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return notch.shelfOn ? .shelf : notch.linksOn ? .links : nil }
-        return notch.linksOn && board.canReadObject(forClasses: [NSURL.self]) ? .links : nil
+        let shelfOn = notch.tabs.contains(.shelf), linksOn = notch.tabs.contains(.links)
+        if board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) { return shelfOn ? .shelf : linksOn ? .links : nil }
+        return linksOn && board.canReadObject(forClasses: [NSURL.self]) ? .links : nil
     }
-    var lastDrag = -1 // the drag pasteboard keeps old contents, so remember which drag we've already seen end
+    lazy var lastDrag = NSPasteboard(name: .drag).changeCount // the drag pasteboard keeps old contents, so remember the ones already dealt with
 
     func later(_ delay: Double, _ run: @escaping (AppDelegate) -> Void) -> DispatchWorkItem {
         let item = DispatchWorkItem { [weak self] in if let self { run(self) } }
@@ -97,66 +143,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return item
     }
 
+    // MARK: Opening and closing
+
+    /// Drops down, stays for a while, then leaves unless the mouse is on it.
+    func show(for seconds: Double) {
+        holdUntil = Date().addingTimeInterval(seconds); show()
+        _ = later(seconds + 0.1) { $0.mouse(nil) }
+    }
+
     func show() {
         opening = nil; closing?.cancel(); closing = nil
         guard !notch.open, let s = screen else { return }
         if s.safeAreaInsets.top != inset { inset = s.safeAreaInsets.top; panel.contentView = Host(rootView: root(inset)) }
-        let height = 300 + inset
-        panel.setFrame(CGRect(x: s.frame.midX - 410, y: s.frame.maxY - height, width: 820, height: height), display: true)
+        let height = Notch.maxHeight + inset
+        panel.setFrame(CGRect(x: s.frame.midX - Notch.maxWidth / 2, y: s.frame.maxY - height, width: Notch.maxWidth, height: height), display: true)
         panel.orderFrontRegardless()
+        notch.open = true
         music.watch(true)
-        DispatchQueue.main.async { self.notch.open = true }
     }
 
     func hide() {
-        closing = nil
+        closing?.cancel(); closing = nil; staying = false; holdUntil = .distantPast
         guard notch.open else { return }
         notch.open = false
         lastDrag = NSPasteboard(name: .drag).changeCount
         music.watch(false)
-        _ = later(0.45) { if !$0.notch.open { $0.panel.orderOut(nil) } }
-    }
-
-    /// Draws each tab with made-up data to image files, for checking the design without Spotify.
-    func snapshots(_ folder: String) {
-        let bundle = Bundle.main.bundleIdentifier!, mine = UserDefaults.standard.persistentDomain(forName: bundle) ?? [:] // put back afterwards
-        let text = ["We hung the paper lanterns by the water", "And counted every colour in the dark", "You said the night was only getting started", "So I wrote your name in sparks"]
-        let lines = text.enumerated().map { i, t -> Line in
-            let s = Double(i) * 4000, parts = t.split(separator: " ").map(String.init)
-            return Line(text: t, start: s, end: s + 3800, words: parts.enumerated().map { j, w in Word(text: w + (j < parts.count - 1 ? " " : ""), start: s + Double(j) * 500, end: s + Double(j + 1) * 500) })
-        }
-        let art = NSImage(size: CGSize(width: 128, height: 128), flipped: false) { r in NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])!.draw(in: r, angle: 40); return true }
-        let window = NSWindow(contentRect: CGRect(x: -3000, y: -3000, width: 820, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
-        window.backgroundColor = NSColor(white: 0.75, alpha: 1)
-        let host = Host(rootView: root(0)); window.contentView = host; window.orderFrontRegardless()
-        var view: NSView = host
-        func save(_ name: String) {
-            let host = view
-            let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
-        }
-        notch.open = true
-        var at = 0.8
-        func step(_ name: String, _ setup: @escaping () -> Void) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + at) { setup(); DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { save(name) } }
-            at += 1.4
-        }
-        step("quiet") {}
-        step("music") { self.music.demo(Track(id: "demo", title: "Paper Lanterns", artist: "Test Band", album: "Demo", duration: 200_000, art: ""), art, Lyrics(kind: "synced", lines: lines), at: 4600) }
-        step("custom") { self.notch.lyricSize = 30; self.notch.background = .color; self.notch.width = 780 }
-        step("next") {}
-        step("links") { self.notch.tab = .links; ["https://github.com", "https://www.youtube.com", "file:///System/Applications/Calculator.app"].forEach { self.links.add(URL(string: $0)!) } }
-        step("timer") { self.notch.tab = .timer }
-        step("shelf") { self.notch.tab = .shelf }
-        step("settings") { self.settings.setFrameOrigin(CGPoint(x: -3000, y: -3000)); self.settings.orderFrontRegardless(); view = self.settings.contentView! }
-        DispatchQueue.main.asyncAfter(deadline: .now() + at + 1.5) { UserDefaults.standard.setPersistentDomain(mine, forName: bundle); NSApp.terminate(nil) }
+        today.closed()
+        _ = later(0.45) { if !$0.notch.open { $0.panel.orderOut(nil); $0.notch.peek = nil } }
     }
 }
 
-extension Music {
-    func demo(_ t: Track, _ image: NSImage, _ l: Lyrics, at ms: Double) { track = t; art = image; tint = Color(hue: 0.93, saturation: 0.7, brightness: 0.45); lyrics = .ready(l); playing = true; jumpDemo(ms) }
-}
-
+#if TESTS
+UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!) // before anything reads its settings
+#endif
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

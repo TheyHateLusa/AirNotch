@@ -22,6 +22,7 @@ final class Links: ObservableObject {
         guard url.isFileURL || Self.web(url.absoluteString) != nil, !all.contains(url) else { return }
         all.append(url); loadIcon(url)
     }
+    func move(_ url: URL, _ by: Int) { if let i = all.firstIndex(of: url), all.indices.contains(i + by) { all.swapAt(i, i + by) } }
     static func name(_ url: URL) -> String {
         if url.isFileURL { return url.deletingPathExtension().lastPathComponent }
         let host = url.host ?? url.absoluteString
@@ -45,8 +46,6 @@ final class Links: ObservableObject {
 
 struct LinksView: View {
     @EnvironmentObject var links: Links
-    @State private var typed = ""
-    @State private var refused = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if links.all.isEmpty {
@@ -55,18 +54,10 @@ struct LinksView: View {
                 ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 8) { ForEach(links.all, id: \.self) { LinkItem(url: $0) } }.padding(.top, 6) }.frame(maxHeight: .infinity)
             }
             HStack(spacing: 8) {
-                TextField("Web address", text: $typed).textFieldStyle(.plain).font(.system(size: 13)).onSubmit(add)
-                    .padding(.horizontal, 12).padding(.vertical, 7).background(Capsule().fill(.white.opacity(0.14)))
-                    .overlay(Capsule().strokeBorder(.red, lineWidth: refused ? 1.5 : 0))
-                    .onChange(of: typed) { refused = false }
-                Button("Add", action: add).buttonStyle(Pill())
+                AddField(hint: "Web address") { typed in Links.web(typed).map { links.add($0); return true } ?? false }
                 Button("App or folder…", action: choose).buttonStyle(Pill(solid: false))
             }
         }
-    }
-    func add() {
-        guard let url = Links.web(typed) else { refused = true; NSSound.beep(); return }
-        links.add(url); typed = ""
     }
     func choose() {
         let picker = NSOpenPanel()
@@ -92,15 +83,9 @@ struct LinkItem: View {
             }.frame(width: 76)
         }
         .buttonStyle(Press()).help(url.isFileURL ? url.path : url.absoluteString)
-        .contextMenu { Button("Remove") { remove() } }
+        .contextMenu { Button("Move left") { links.move(url, -1) }; Button("Move right") { links.move(url, 1) }; Divider(); Button("Remove") { remove() } }
         .overlay(alignment: .topTrailing) { if over { RemoveButton(label: "Remove link", run: remove) } }.onHover { over = $0 }
     }
     func remove() { links.all.removeAll { $0 == url } }
 }
 
-struct RemoveButton: View {
-    let label: String, run: () -> Void
-    var body: some View {
-        Button(action: run) { Image(systemName: "xmark.circle.fill").font(.system(size: 15)).symbolRenderingMode(.palette).foregroundStyle(.black, .white) }.buttonStyle(.plain).accessibilityLabel(label)
-    }
-}

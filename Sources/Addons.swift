@@ -30,3 +30,11 @@ final class Shelf: ObservableObject {
     init() { files = (UserDefaults.standard.stringArray(forKey: "shelf") ?? []).map { URL(fileURLWithPath: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) } }
     func add(_ url: URL) { if !files.contains(url) { files.append(url) } }
 }
+
+struct NotesView: View {
+    @AppStorage("note") private var note = ""
+    var body: some View {
+        TextEditor(text: $note).font(.system(size: 14)).lineSpacing(3).scrollContentBackground(.hidden).accessibilityLabel("Notes")
+            .overlay(alignment: .topLeading) { if note.isEmpty { Text("Jot something down. It saves as you type.").font(.system(size: 14)).opacity(0.6).padding(.leading, 5).allowsHitTesting(false) } }
+    }
+}

@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import SwiftUI
 
 struct Track: Equatable { var id, title, artist, album: String; var duration: Double; var art: String }
@@ -10,7 +9,7 @@ final class Music: ObservableObject {
     @Published var track: Track?
     @Published var playing = false
     @Published var art: NSImage?
-    @Published var tint = Color(white: 0.25)
+    @Published var colors: [Color] = []
     @Published var lyrics = LyricsState.loading
     @Published var denied = false
     @Published private(set) var clock = (ms: 0.0, at: Date())
@@ -76,10 +75,12 @@ final class Music: ObservableObject {
             func text(_ i: Int) -> String { reply.atIndex(i)?.stringValue ?? "" }
             let next = Track(id: text(3), title: text(4), artist: text(5), album: text(6), duration: reply.atIndex(7)?.doubleValue ?? 0, art: text(8))
             let nowPlaying = text(1) == "playing", ms = (reply.atIndex(2)?.doubleValue ?? 0) * 1000
-            let changed = next.id != self.track?.id
-            let drift = ms - self.position()
+            let changed = next.id != self.track?.id, now = Date()
+            let answered = asked.addingTimeInterval(now.timeIntervalSince(asked) / 2) // Spotify read its clock about halfway through
+            let drift = ms - self.position(answered)
             if changed { self.track = next }
-            if changed || nowPlaying != self.playing || abs(drift) > 250 { self.clock = (ms, Date()) }
+            if changed || nowPlaying != self.playing || abs(drift) > 250 { self.clock = (ms, answered) }
+            else if nowPlaying, abs(drift) > 25 { self.clock = (self.clock.ms + drift * 0.4, self.clock.at) } // ease in, so the lyrics never jerk
             if nowPlaying != self.playing { self.playing = nowPlaying }
             if changed { self.loadArt(next); self.loadLyrics() }
         }
@@ -101,7 +102,9 @@ final class Music: ObservableObject {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID) { NSWorkspace.shared.openApplication(at: url, configuration: .init()) }
     }
 
+    #if TESTS
     func jumpDemo(_ ms: Double) { clock = (ms, Date()) }
+    #endif
 
     func loadLyrics() {
         guard let wanted = track else { return }
@@ -118,15 +121,20 @@ final class Music: ObservableObject {
         Task { @MainActor in
             guard let (data, _) = try? await URLSession.shared.data(from: url), let image = NSImage(data: data), self.track?.id == wanted.id else { return }
             self.art = image
-            self.tint = Self.average(data)
+            self.colors = Self.colors(image)
         }
     }
 
-    private static func average(_ data: Data) -> Color {
-        guard let image = CIImage(data: data), let out = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: image, kCIInputExtentKey: CIVector(cgRect: image.extent)])?.outputImage else { return Color(white: 0.25) }
-        var px = [UInt8](repeating: 0, count: 4)
-        CIContext().render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        let c = NSColor(srgbRed: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
-        return Color(hue: c.hueComponent, saturation: min(c.saturationComponent * 1.5, 0.8), brightness: 0.45)
+    /// Shrinks the cover to nine pixels. Kept dark enough for white text.
+    static func colors(_ image: NSImage) -> [Color] {
+        var px = [UInt8](repeating: 0, count: 36)
+        guard let cover = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let draw = CGContext(data: &px, width: 3, height: 3, bitsPerComponent: 8, bytesPerRow: 12, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return [] }
+        draw.interpolationQuality = .high
+        draw.draw(cover, in: CGRect(x: 0, y: 0, width: 3, height: 3))
+        return (0..<9).map { i in
+            let c = NSColor(srgbRed: CGFloat(px[i * 4]) / 255, green: CGFloat(px[i * 4 + 1]) / 255, blue: CGFloat(px[i * 4 + 2]) / 255, alpha: 1)
+            return Color(hue: c.hueComponent, saturation: min(c.saturationComponent * 1.4, 0.9), brightness: 0.1 + c.brightnessComponent * 0.32)
+        }
     }
 }

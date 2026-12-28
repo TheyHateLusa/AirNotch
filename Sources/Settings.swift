@@ -1,14 +1,38 @@
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var notch: Notch
+    @State private var atLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginProblem = false
     var body: some View {
         Form {
+            Section("Tabs") {
+                ForEach(Tab.allCases, id: \.self) { Toggle($0.label, isOn: notch.shows($0)) }
+                Picker("Opens on", selection: $notch.firstTab) {
+                    Text("Last tab used").tag("last")
+                    ForEach(notch.tabs, id: \.self) { Text($0.label).tag($0.rawValue) }
+                }
+            }
+            Section("General") {
+                Toggle(isOn: $notch.peeksOn) { Text("Drop down when something is due"); Text("For reminders, and five minutes before meetings. Silent, and never over a full-screen app.") }
+                Toggle("Open with Control-Option-N", isOn: $notch.hotkeyOn)
+                Toggle(isOn: $atLogin) { Text("Open at login"); if loginProblem { Text("macOS didn’t allow that. Try System Settings, General, Login Items.") } }
+                    .onChange(of: atLogin) { _, on in
+                        guard on != (SMAppService.mainApp.status == .enabled) else { return }
+                        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginProblem = false } catch { loginProblem = true; atLogin = !on }
+                    }
+            }
             Section("Lyrics") {
                 Toggle("Show lyrics", isOn: $notch.lyricsOn)
+                Picker(selection: $notch.richOn) { Text("Rich").tag(true); Text("Simple").tag(false) } label: {
+                    Text("Style"); Text("Rich moves word by word with glow and drifting color. Simple just lights up the current line and is easier on your Mac.")
+                }
                 Slider(value: $notch.lyricSize, in: 16...32, step: 1) { Text("Size") }
-                Slider(value: $notch.glow, in: 0...1.6) { Text("Glow") }
-                Toggle("Blur the other lines", isOn: $notch.blurOn)
+                if notch.richOn {
+                    Slider(value: $notch.glow, in: 0...1.6) { Text("Glow") }
+                    Toggle("Blur the other lines", isOn: $notch.blurOn)
+                }
                 Stepper(value: $notch.delay, in: 0...1000, step: 50) {
                     Text("Delay: \(Int(notch.delay)) ms")
                     Text("For Bluetooth headphones, which play a little late. To fix one song, hover over its lyrics.")
@@ -16,23 +40,15 @@ struct SettingsView: View {
             }
             Section("Look") {
                 Picker("Background", selection: $notch.background) {
+                    Text("Glass").tag(Background.glass)
                     Text("Album cover").tag(Background.cover)
                     Text("Black").tag(Background.black)
                     Text("My color").tag(Background.color)
                 }
                 if notch.background == .color { ColorPicker("Color", selection: $notch.ownColor, supportsOpacity: false) }
-                Slider(value: $notch.width, in: 520...780) { Text("Width") }
-            }
-            Section("Tabs") {
-                Toggle("Links", isOn: $notch.linksOn)
-                Toggle("Timer", isOn: $notch.timerOn)
-                Toggle("File shelf", isOn: $notch.shelfOn)
-                Picker("Opens on", selection: $notch.firstTab) {
-                    Text("Last tab used").tag("last")
-                    ForEach(notch.tabs, id: \.self) { Text($0.label).tag($0.rawValue) }
-                }
+                Slider(value: $notch.width, in: 520...780) { Text("Music width") }
             }
         }
-        .formStyle(.grouped).frame(width: 420, height: 560)
+        .formStyle(.grouped).frame(width: 440, height: 520)
     }
 }

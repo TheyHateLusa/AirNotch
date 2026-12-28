@@ -5,9 +5,11 @@
 <key>CFBundleIdentifier</key><string>local.personal.notch</string>
 <key>CFBundleExecutable</key><string>Notch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Notch shows what's playing in Spotify and lets you pause, skip and scrub.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Notch shows your reminders and lets you add and check them off.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Notch shows your next events and their call links.</string>
 </dict></plist>
