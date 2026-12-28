@@ -1,6 +1,6 @@
 # AirNotch
 
-A free, open source notch for the top of your Mac's screen. It stays hidden until you move the mouse to the top center, then drops down. It works on Macs with or without a real notch, on macOS 14 or later. The Liquid Glass look needs macOS 26; older versions get frosted glass.
+A free, open source notch for the top of your Mac's screen. It stays hidden until you move the mouse to the top center, then drops down. It's made for Macs with or without a real notch, on macOS 14 or later, but has only been tried on a Mac without one, running macOS 26. The Liquid Glass look needs macOS 26; older versions get frosted glass.
 
 ![AirNotch open on the music page, with the current lyric lit up word by word. The song is made up.](docs/music.jpg)
 
@@ -73,4 +73,4 @@ Needs Apple's command line tools for macOS 26 (`xcode-select --install`) and [bu
 
 ## License
 
-[MIT](LICENSE). `engine/js-yaml.mjs` is [js-yaml](https://github.com/nodeca/js-yaml), also MIT ([license](engine/js-yaml.LICENSE)). AirNotch isn't affiliated with Apple, Spotify or LRCLIB.
+[MIT](LICENSE). `engine/js-yaml.mjs` is [js-yaml](https://github.com/nodeca/js-yaml), also MIT ([license](engine/js-yaml.LICENSE)). AirNotch isn't affiliated with Apple, Spotify, Discord or LRCLIB.
